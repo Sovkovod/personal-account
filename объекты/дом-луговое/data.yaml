@@ -37,12 +37,12 @@ stages:
   - name: "Фундамент"
     status: "принят"
     planned: "10.10.2026"
-    done: "1.11.2026"
+    done: "01.11.2026"
     comment: "Плита 300 мм, армирование Ø12 с шагом 200. Принят с одним замечанием, устранено."
 
   - name: "Коробка"
     status: "в работе"
-    planned: "2.12.2026"
+    planned: "02.12.2026"
     done: ""
     comment: "Кладка первого этажа, газобетон 375 мм. Два замечания в работе, одно принято."
 
@@ -83,11 +83,11 @@ visits:
     stage: "Коробка"
     summary: "Кладка идёт по проекту, этап можно принимать после устранения D-08"
     photos:
-      - file: "visit16_1.jpg"
+      - file: "photos/visit16_1.jpg"
         caption: "Кладка второго этажа, южный фасад"
-      - file: "visit16_2.jpg"
+      - file: "photos/visit16_2.jpg"
         caption: "Перевязка угла, северо-восток"
-      - file: "visit16_3.jpg"
+      - file: "photos/visit16_3.jpg"
         caption: "Оконные проёмы, армирование"
 
   - num: 15
@@ -95,9 +95,9 @@ visits:
     stage: "Коробка"
     summary: "Повторный осмотр после передачи замечаний бригаде"
     photos:
-      - file: "visit15_1.jpg"
+      - file: "photos/visit15_1.jpg"
         caption: "Северная стена, контроль вертикали"
-      - file: "visit15_2.jpg"
+      - file: "photos/visit15_2.jpg"
         caption: "Кладка, второй ряд — после правки"
 
   - num: 14
@@ -105,13 +105,13 @@ visits:
     stage: "Коробка"
     summary: "Начало кладки — три замечания, устранение до 20 декабря"
     photos:
-      - file: "visit14_1.jpg"
+      - file: "photos/visit14_1.jpg"
         caption: "Армирование, восточная стена"
-      - file: "visit14_2.jpg"
+      - file: "photos/visit14_2.jpg"
         caption: "Северная стена, 2-й ряд кладки"
-      - file: "visit14_3.jpg"
+      - file: "photos/visit14_3.jpg"
         caption: "Контроль горизонта по уровню"
-      - file: "visit14_4.jpg"
+      - file: "photos/visit14_4.jpg"
         caption: "Примыкание к фундаменту"
 
   - num: 13
@@ -119,7 +119,7 @@ visits:
     stage: "Коробка"
     summary: "Подготовка к кладке, гидроизоляция уложена с нахлёстом"
     photos:
-      - file: "visit13_1.jpg"
+      - file: "photos/visit13_1.jpg"
         caption: "Первый ряд кладки на гидроизоляции"
 
   - num: 12
@@ -127,9 +127,9 @@ visits:
     stage: "Фундамент"
     summary: "Фундамент можно принимать, акт подписан"
     photos:
-      - file: "visit12_1.jpg"
+      - file: "photos/visit12_1.jpg"
         caption: "Плита после распалубки, общий вид"
-      - file: "visit12_2.jpg"
+      - file: "photos/visit12_2.jpg"
         caption: "Узел примыкания, гидроизоляция"
 
 # ---------------------------------------------------------------------------
@@ -145,8 +145,8 @@ defects:
     description: "Отклонение от вертикали 8 мм на 2 м при допуске 5 мм на этаж. Бригада заявила правку до конца декабря, работы не начаты."
     norm: "СП 70.13330.2012, п. 9.2.4 — отклонение от вертикали не более 5 мм на этаж"
     deadline: "20.12.2026"
-    photo_before: "defect09_before.jpg"
-    photo_after: "defect09_after.jpg"
+    photo_before: "photos/defect09_before.jpg"
+    photo_after: "photos/defect09_after.jpg"
     history:
       - {date: "03.12.2026", status: "Найдено"}
       - {date: "05.12.2026", status: "Передано бригаде"}
@@ -159,8 +159,8 @@ defects:
     description: "Отсутствует армирование подоконного пояса на участке 1,2 м. Арматура Ø8 установлена и залита, ждёт проверки инженером."
     norm: "СП 70.13330.2012, п. 9.4.2; рабочая документация КД-02, лист 4"
     deadline: "25.12.2026"
-    photo_before: "defect08_before.jpg"
-    photo_after: "defect08_after.jpg"
+    photo_before: "photos/defect08_before.jpg"
+    photo_after: "photos/defect08_after.jpg"
     history:
       - {date: "11.12.2026", status: "Найдено"}
       - {date: "12.12.2026", status: "Передано бригаде"}
@@ -174,8 +174,8 @@ defects:
     description: "Недостаточная длина перепуска арматуры: 180 мм вместо требуемых 250 мм. Арматура переложена, узел проверен повторно."
     norm: "СП 63.13330.2018, п. 10.3.5 — длина анкеровки не менее 250 мм"
     deadline: "28.12.2026"
-    photo_before: "defect07_before.jpg"
-    photo_after: "defect07_after.jpg"
+    photo_before: "photos/defect07_before.jpg"
+    photo_after: "photos/defect07_after.jpg"
     history:
       - {date: "18.12.2026", status: "Найдено"}
       - {date: "19.12.2026", status: "Передано бригаде"}
@@ -190,7 +190,7 @@ defects:
     description: "Разрыв гидроизоляционного рулона на участке 0,8 м у северо-западного угла. Полоса заменена с нахлёстом 150 мм."
     norm: "СП 71.13330.2017, п. 7.2.9 — нахлёст рулонной гидроизоляции не менее 100 мм"
     deadline: "26.11.2026"
-    photo_before: "defect06_before.jpg"
+    photo_before: "photos/defect06_before.jpg"
     photo_after: ""
     history:
       - {date: "19.11.2026", status: "Найдено"}
@@ -206,7 +206,7 @@ defects:
     description: "Раковины в бетоне до 20 мм после распалубки. Зачеканены ремонтным составом, проверены на прочность."
     norm: "СП 63.13330.2018, п. 5.1.10 — поверхностные дефекты бетона не допускаются"
     deadline: "10.07.2026"
-    photo_before: "defect05_before.jpg"
+    photo_before: "photos/defect05_before.jpg"
     photo_after: ""
     history:
       - {date: "26.06.2026", status: "Найдено"}
@@ -221,24 +221,24 @@ documents:
   - title: "Договор №12-2026 на технический надзор"
     type: "договор"
     date: "10.02.2026"
-    file: "dogovor.pdf"
+    file: "documents/dogovor.pdf"
 
   - title: "Смета на надзор, 6 этапов"
     type: "смета"
     date: "10.02.2026"
-    file: "smeta.pdf"
+    file: "documents/smeta.pdf"
 
   - title: "Акт приёмки этапа «Фундамент»"
     type: "акт"
     date: "28.06.2026"
-    file: "akt-fundament.pdf"
+    file: "documents/akt-fundament.pdf"
 
   - title: "Дефектная ведомость на 26.12.2026"
     type: "ведомость"
     date: "26.12.2026"
-    file: "vedomost-2026-12-26.pdf"
+    file: "documents/vedomost-2026-12-26.pdf"
 
   - title: "Акт приёмки этапа «Коробка»"
     type: "акт"
     date: "20.01.2027"
-    file: "akt-korobka.pdf"
+    file: "documents/akt-korobka.pdf"

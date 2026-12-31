@@ -17,7 +17,6 @@ import re
 import shutil
 import subprocess
 import sys
-import tempfile
 import time
 
 WS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -26,8 +25,20 @@ PY = sys.executable
 
 DEMO = os.path.join(WS, "объекты", "дом-луговое")
 BUILD = os.path.join(WS, "build")
+# Рабочая папка проверок. Держим её внутри проекта, а не в системном TEMP:
+# в TEMP сборка падает с «Отказано в доступе» на Windows с включённой
+# песочницей (папка вне рабочей области), и проверки не доходят до конца.
+TMP_ROOT = os.path.join(WS, ".tmp-acceptance")
 
 passed, failed = [], []
+
+
+def workdir(name: str) -> str:
+    """Свежая подпапка для одного теста: .tmp-acceptance/<name>/."""
+    path = os.path.join(TMP_ROOT, name)
+    shutil.rmtree(path, ignore_errors=True)
+    os.makedirs(path, exist_ok=True)
+    return path
 
 
 def check(name, condition, detail=""):
@@ -152,9 +163,8 @@ def test_missing_files(token):
 
 def test_status_change():
     print("\n6. Смена статуса дефекта в YAML меняет страницу")
-    tmpdir = tempfile.mkdtemp(prefix="tdz-")
-    obj = os.path.join(tmpdir, "тест-объект")
-    shutil.copytree(DEMO, obj)
+    obj = workdir("status-change")
+    shutil.copytree(DEMO, obj, dirs_exist_ok=True)
     test_token = retoken(obj, "TestStatusChange" + "Aa1Bb2Cc3Dd4Ee5Ff6Gg7Hh")
     data = os.path.join(obj, "data.yaml")
     src = open(data, encoding="utf-8").read()
@@ -175,7 +185,7 @@ def test_status_change():
     r = run(["generate.py", obj])
     if r.returncode != 0:
         check("перегенерация после смены статуса", False, r.stderr[-400:])
-        shutil.rmtree(tmpdir, ignore_errors=True)
+        shutil.rmtree(obj, ignore_errors=True)
         return
 
     m = re.search(r"build/([A-Za-z0-9]{32,})/", r.stdout)
@@ -188,16 +198,17 @@ def test_status_change():
     # открытых теперь 0 -> плитка без алерта
     check("нет плитки-алерта при 0 открытых", 'tile--alert' not in html)
     drop_build(token2)
-    shutil.rmtree(tmpdir, ignore_errors=True)
+    shutil.rmtree(obj, ignore_errors=True)
 
 
 def test_real_photos():
     print("\n7. Реальные фотографии")
-    tmpdir = tempfile.mkdtemp(prefix="tdz-img-")
-    obj = os.path.join(tmpdir, "фото-объект")
-    shutil.copytree(DEMO, obj)
+    obj = workdir("real-photos")
+    shutil.copytree(DEMO, obj, dirs_exist_ok=True)
     photo_token = retoken(obj, "TestRealPhotos" + "Zz9Yy8Xx7Ww6Vv5Uu4Tt3Ss")
-    assets = os.path.join(obj, "assets")
+    # Фото лежат в рабочей подпапке assets/photos/ — так же, как их
+    # указывает data.yaml демо-объекта.
+    assets = os.path.join(obj, "assets", "photos")
     os.makedirs(assets, exist_ok=True)
     # подкладываем настоящий JPEG вместо первого фото выезда
     try:
@@ -215,20 +226,20 @@ def test_real_photos():
         assert token3 == photo_token, f"копия ушла в чужую папку: {token3}"
         html = read_build(token3)
         check("реальное фото попало в <img>",
-              re.search(r'<img class="ph__img" src="assets/visit16_1\.jpg"', html) is not None)
+              re.search(r'<img class="ph__img" src="assets/photos/visit16_1\.jpg"',
+                        html) is not None)
         check("фото скопировано в build",
-              os.path.isfile(os.path.join(BUILD, token3, "assets", "visit16_1.jpg")))
+              os.path.isfile(os.path.join(BUILD, token3, "assets", "photos",
+                                          "visit16_1.jpg")))
         check("lazy loading включён",
               'loading="lazy"' in html and 'decoding="async"' in html)
         drop_build(token3)
-    shutil.rmtree(tmpdir, ignore_errors=True)
+    shutil.rmtree(obj, ignore_errors=True)
 
 
 def test_errors():
     print("\n8. Понятные ошибки вместо traceback")
-    tmpdir = tempfile.mkdtemp(prefix="tdz-err-")
-    obj = os.path.join(tmpdir, "битый")
-    os.makedirs(obj)
+    obj = workdir("errors")
     data = os.path.join(obj, "data.yaml")
 
     # битый YAML
@@ -275,7 +286,7 @@ def test_errors():
     r = run(["generate.py", obj])
     check("короткий токен отклонён", "32" in r.stderr)
 
-    shutil.rmtree(tmpdir, ignore_errors=True)
+    shutil.rmtree(obj, ignore_errors=True)
 
 
 def test_noindex_headers(token):
@@ -322,13 +333,55 @@ def test_assets_resolve(token):
           re.search(r'src="assets/[^"]+"', html) is not None)
 
 
+def test_service_files():
+    """Служебные файлы рабочих папок не уезжают на хостинг.
+
+    При этом имя вида «_MG_1234.jpg» — обычное для зеркальных камер,
+    поэтому файл с подчёркиванием обязан скопироваться: иначе фото
+    молча пропадёт со страницы.
+    """
+    print("\n10.1. Служебные файлы в рабочих папках")
+    obj = workdir("service-files")
+    shutil.copytree(DEMO, obj, dirs_exist_ok=True)
+    tok = retoken(obj, "TestServiceFiles" + "Mm1Nn2Oo3Pp4Qq5Rr6Ss7Tt")
+    photos = os.path.join(obj, "assets", "photos")
+    os.makedirs(photos, exist_ok=True)
+    # служебное — публиковать нельзя
+    open(os.path.join(photos, "README.md"), "w", encoding="utf-8").write("инструкция")
+    open(os.path.join(photos, ".DS_Store"), "wb").write(b"junk")
+    open(os.path.join(photos, "Thumbs.db"), "wb").write(b"junk")
+    os.makedirs(os.path.join(photos, ".draft"), exist_ok=True)
+    open(os.path.join(photos, ".draft", "x.jpg"), "wb").write(b"junk")
+    # рабочее — публиковать нужно
+    open(os.path.join(photos, "_MG_1234.jpg"), "wb").write(b"jpeg")
+
+    r = run(["generate.py", obj])
+    m = re.search(r"build/([A-Za-z0-9]{32,})/", r.stdout)
+    if not m:
+        check("объект со служебными файлами собрался", False, r.stderr[-300:])
+        shutil.rmtree(obj, ignore_errors=True)
+        return
+    tok = m.group(1)
+    pub = os.path.join(BUILD, tok, "assets", "photos")
+
+    check("README.md не опубликован", not os.path.isfile(os.path.join(pub, "README.md")))
+    check("Thumbs.db не опубликован", not os.path.isfile(os.path.join(pub, "Thumbs.db")))
+    check(".DS_Store не опубликован", not os.path.isfile(os.path.join(pub, ".DS_Store")))
+    check("скрытая папка не опубликована", not os.path.isdir(os.path.join(pub, ".draft")))
+    check("фото _MG_1234.jpg опубликовано (имя камеры)",
+          os.path.isfile(os.path.join(pub, "_MG_1234.jpg")))
+
+    drop_build(tok)
+    shutil.rmtree(obj, ignore_errors=True)
+
+
 def test_pin_gate():
     """PIN: файлы документов закрыты, PIN отсутствует в разметке."""
     print("\n11. PIN-защита документов")
-    tmpdir = tempfile.mkdtemp(prefix="tdz-pin-")
-    obj = os.path.join(tmpdir, "pin-объект")
-    os.makedirs(os.path.join(obj, "assets"), exist_ok=True)
-    open(os.path.join(obj, "assets", "dogovor.pdf"), "wb").write(b"%PDF-1.4 test")
+    obj = workdir("pin-gate")
+    os.makedirs(os.path.join(obj, "assets", "documents"), exist_ok=True)
+    open(os.path.join(obj, "assets", "documents", "dogovor.pdf"), "wb").write(
+        b"%PDF-1.4 test")
     pin_token = "TestPinGateQq1Ww2Ee3Rr4Tt5Yy6Uu7Ii"
     open(os.path.join(obj, "data.yaml"), "w", encoding="utf-8").write(
         'object:\n'
@@ -350,13 +403,13 @@ def test_pin_gate():
         '  - title: "Договор"\n'
         '    type: "договор"\n'
         '    date: "10.06.2025"\n'
-        '    file: "dogovor.pdf"\n')
+        '    file: "documents/dogovor.pdf"\n')
 
     r = run(["generate.py", obj])
     token_m = re.search(r"build/([A-Za-z0-9]{32,})/", r.stdout)
     if not token_m:
         check("PIN-объект собрался", False, r.stderr[-300:])
-        shutil.rmtree(tmpdir, ignore_errors=True)
+        shutil.rmtree(obj, ignore_errors=True)
         return
     tok = token_m.group(1)
     html = read_build(tok)
@@ -372,16 +425,17 @@ def test_pin_gate():
     check("маячок p.png лежит в закрытой папке",
           os.path.isfile(os.path.join(priv, "p.png")))
     check("документ лежит в закрытой папке, а не в assets/",
-          os.path.isfile(os.path.join(priv, "docs", "dogovor.pdf"))
-          and not os.path.isfile(os.path.join(d, "assets", "dogovor.pdf")))
+          os.path.isfile(os.path.join(priv, "docs", "documents", "dogovor.pdf"))
+          and not os.path.isfile(os.path.join(d, "assets", "documents",
+                                              "dogovor.pdf")))
     check("в разметке нет прямой ссылки на документ",
-          'href="assets/dogovor.pdf"' not in html
+          'href="assets/documents/dogovor.pdf"' not in html
           and "data-doc-link" in html)
     check("чужая папка z/<другой хеш> не создана",
           not os.path.isdir(os.path.join(d, "z", pin_slug("0000", tok))))
 
     drop_build(tok)
-    shutil.rmtree(tmpdir, ignore_errors=True)
+    shutil.rmtree(obj, ignore_errors=True)
 
 
 def test_publication(token):
@@ -402,6 +456,7 @@ def test_publication(token):
 
 def main():
     print("Приёмочные проверки — Личный кабинет объекта")
+    shutil.rmtree(TMP_ROOT, ignore_errors=True)
     token = test_speed()
     if not token:
         print("\nГенерация не прошла, остальные проверки пропущены.")
@@ -415,6 +470,7 @@ def main():
     test_errors()
     test_noindex_headers(token)
     test_assets_resolve(token)
+    test_service_files()
     test_pin_gate()
     test_publication(token)
 

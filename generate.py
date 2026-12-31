@@ -207,6 +207,31 @@ def data_file(obj: Path) -> Path:
 
 
 # --- Сборка страницы ------------------------------------------------------
+SERVICE_NAMES = {"readme.md", "readme.txt", "thumbs.db", ".ds_store"}
+
+
+def _is_service_file(rel: Path) -> bool:
+    """Служебный файл рабочей папки — на хостинг не копируем.
+
+    Оператор держит в assets/photos/ и assets/documents/ свои инструкции
+    (README.md) и скрытые заготовки. Клиенту они не нужны: это не данные
+    объекта, а подсказки для того, кто ведёт сайт.
+
+    Правило намеренно узкое. Имя вида «_MG_1234.jpg» — обычное для
+    зеркальных камер, и выбрасывать такой файл нельзя: фото молча
+    пропало бы со страницы. Поэтому по имени отсекаем только README,
+    Thumbs.db, .DS_Store и скрытые файлы (с точки), а «_» и «.» —
+    только у папок.
+    """
+    name = rel.name.lower()
+    if name in SERVICE_NAMES:
+        return True
+    if name.startswith("."):
+        return True
+    # Скрытые и служебные подпапки: photos/.draft/снимок.jpg
+    return any(part.startswith(("_", ".")) for part in rel.parts[:-1])
+
+
 def build_one(obj_dir: Path, *, quiet: bool = False) -> Path:
     from model import DataError, load_object
     from view import build_view
@@ -302,6 +327,10 @@ def build_one(obj_dir: Path, *, quiet: bool = False) -> Path:
             if rel.parts and rel.parts[0] == "fonts":
                 continue
             if rel.name.lower() in ("thumbs.db", ".ds_store"):
+                continue
+            # Служебные файлы рабочих папок: инструкции и заготовки.
+            # Клиенту они на сайте не нужны, поэтому на хостинг не едут.
+            if _is_service_file(rel):
                 continue
             rel_str = rel.as_posix()
             if private_sub and rel_str in doc_files:
