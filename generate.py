@@ -232,6 +232,32 @@ def _is_service_file(rel: Path) -> bool:
     return any(part.startswith(("_", ".")) for part in rel.parts[:-1])
 
 
+def unused_assets(assets_src: Path, referenced: set[str]) -> list[str]:
+    """Файлы в рабочей папке, на которые не ссылается data.yaml.
+
+    Самая частая причина «я добавил фото, а его нет на сайте»: файл
+    скопировали в assets/photos/, но строку в data.yaml не дописали.
+    Генератор такие файлы копирует, но показать их негде — он просто
+    не знает, в какой блок их поставить. Поэтому честно предупреждаем.
+    """
+    if not assets_src.is_dir():
+        return []
+    unused: list[str] = []
+    for item in sorted(assets_src.rglob("*")):
+        if not item.is_file():
+            continue
+        rel = item.relative_to(assets_src)
+        if rel.parts and rel.parts[0] == "fonts":
+            continue
+        if rel.name.lower() in ("thumbs.db", ".ds_store"):
+            continue
+        if _is_service_file(rel):
+            continue
+        if rel.as_posix() not in referenced:
+            unused.append(rel.as_posix())
+    return unused
+
+
 def build_one(obj_dir: Path, *, quiet: bool = False) -> Path:
     from model import DataError, load_object
     from view import build_view
@@ -315,7 +341,7 @@ def build_one(obj_dir: Path, *, quiet: bool = False) -> Path:
         # Маячок: по нему браузер понимает, что PIN верный
         (out_dir / private_sub / SENTINEL_NAME).write_bytes(SENTINEL_BYTES)
         # В assets/ документы не копируем: только фото
-    doc_files = {doc.file for doc in data.documents if doc.exists and doc.file}
+    doc_files = {doc.rel for doc in data.documents if doc.exists and doc.rel}
 
     copied = 0
     missing = 0
@@ -351,9 +377,17 @@ def build_one(obj_dir: Path, *, quiet: bool = False) -> Path:
         for p in (d.photo_before, d.photo_after):
             if p is not None and not p.exists:
                 missing += 1
+    for a in data.photo_albums:
+        for p in a.photos:
+            if not p.exists:
+                missing += 1
     for doc in data.documents:
-        if not doc.exists and doc.file is None:
+        # Считаем ровно то, что показывает страница: любой документ без
+        # файла рисуется как «Файл готовится», указан путь в data.yaml или нет.
+        if not doc.exists:
             missing += 1
+
+    unused = unused_assets(assets_src, data.referenced_assets())
 
     # Дерево публикации: docs/o/<токен>/ — копия готовой папки.
     public_dir = publish_copy(out_dir, data.token)
@@ -372,6 +406,16 @@ def build_one(obj_dir: Path, *, quiet: bool = False) -> Path:
         if missing:
             print(f"    {warn('!')} плейсхолдеров вместо файлов: {missing} "
                   f"{dim('(это не ошибка, страница не сломается)')}")
+        if unused:
+            print(f"    {warn('!')} файлов лежат без ссылки в data.yaml: "
+                  f"{len(unused)}")
+            for name in unused[:5]:
+                print(f"      {dim('·')} {name}")
+            if len(unused) > 5:
+                print(f"      {dim('·')} и ещё {len(unused) - 5}")
+            print(f"      {dim('Эти файлы скопированы, но на странице их не видно:')}")
+            print(f"      {dim('допишите их в data.yaml — photos в visits, defects')}")
+            print(f"      {dim('или photo_albums, PDF в documents.')}")
 
     return out_dir
 
@@ -419,15 +463,28 @@ def check_one(obj_dir: Path) -> bool:
     print(f"  {ok('✓')} {bold(data.title)} — данные корректны")
     print(f"    этапов: {len(data.stages)} · выездов: {len(data.visits)} · "
           f"дефектов: {len(data.defects)} (открытых {len(data.open_defects)}) · "
-          f"документов: {len(data.documents)}")
+          f"альбомов: {len(data.photo_albums)} · документов: {len(data.documents)}")
 
     # предупреждения, не блокирующие генерацию
     if not data.visits:
-        print(f"    {warn('!')} нет ни одного выезда — блок «Фото» будет пустым")
+        print(f"    {warn('!')} нет ни одного выезда — блок «Выезды» будет пустым")
+    if not data.photo_albums:
+        print(f"    {warn('!')} нет ни одного фотоальбома — "
+              f"блок «Фотоальбомы» будет пустым")
     if not data.documents:
         print(f"    {warn('!')} нет документов — блок «Документы» будет пустым")
     if len(data.token) < 32:
         print(f"    {warn('!')} короткий токен")
+
+    unused = unused_assets(obj_dir / ASSETS_DIRNAME, data.referenced_assets())
+    if unused:
+        print(f"    {warn('!')} файлов без ссылки в data.yaml: {len(unused)}")
+        for name in unused[:5]:
+            print(f"      {dim('·')} {name}")
+        if len(unused) > 5:
+            print(f"      {dim('·')} и ещё {len(unused) - 5}")
+        print(f"      {dim('Файлы на месте, но на странице их не видно — допишите')}")
+        print(f"      {dim('фото в visits, defects или photo_albums, PDF в documents.')}")
     return True
 
 

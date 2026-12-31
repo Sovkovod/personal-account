@@ -153,6 +153,10 @@ class Photo:
     src: str | None          # относительный путь внутри assets/ или None
     caption: str
     exists: bool = False
+    # Путь, как его записал оператор (после нормализации), — хранится даже
+    # когда файла нет. По нему генератор понимает, какие файлы в рабочей
+    # папке никем не упомянуты: фото лежит, а на страницу не попадает.
+    rel: str | None = None
 
 
 @dataclass
@@ -183,6 +187,25 @@ class Visit:
         запись выезда, а страница сама относит её к «Следующему выезду».
         """
         return self.date > dt.date.today()
+
+
+@dataclass
+class PhotoAlbum:
+    """Тематический фотоальбом: контроль качества, скрытые работы и т.п.
+
+    Выезд отвечает на вопрос «когда приезжали», альбом — «что именно
+    снято». Одному выезду не подчиняется: армирование, гидроизоляция или
+    приёмка узла живут своей темой и собирают фото за весь объект.
+    Фотографий в альбоме сколько угодно — в отличие от дефекта, у
+    которого ровно два слота (до и после).
+    """
+    title: str
+    date: dt.date | None
+    stage: str
+    note: str
+    photos: list[Photo] = field(default_factory=list)
+    line: int | None = None
+
 
 @dataclass
 class DefectEvent:
@@ -231,6 +254,9 @@ class Document:
     file: str | None
     exists: bool = False
     size: str = ""
+    # Путь, как его записал оператор, — сохраняется и когда файла нет.
+    # Нужен там же, где Photo.rel: чтобы найти файлы без ссылки в data.yaml.
+    rel: str | None = None
 
 
 @dataclass
@@ -256,6 +282,7 @@ class ObjectData:
     company: str
     stages: list[Stage]
     visits: list[Visit]
+    photo_albums: list[PhotoAlbum]
     defects: list[Defect]
     documents: list[Document]
     activity: list[ActivityItem]
@@ -308,6 +335,30 @@ class ObjectData:
         """Выезды, по которым уже есть отчёт (дата не в будущем)."""
         return [v for v in self.visits if v.date <= dt.date.today()]
 
+    def referenced_assets(self) -> set[str]:
+        """Пути внутри assets/, упомянутые в data.yaml.
+
+        Нужны, чтобы найти обратную ошибку: файл лежит в рабочей папке,
+        а в данных на него никто не ссылается — тогда фото молча не
+        попадает на страницу и оператор не понимает, почему.
+        Берём и несуществующие пути тоже: важно, что оператор их написал.
+        """
+        refs: set[str] = set()
+        photos: list[Photo | None] = []
+        for v in self.visits:
+            photos.extend(v.photos)
+        for a in self.photo_albums:
+            photos.extend(a.photos)
+        for d in self.defects:
+            photos.extend((d.photo_before, d.photo_after))
+        for p in photos:
+            if p is not None and p.rel:
+                refs.add(p.rel)
+        for doc in self.documents:
+            if doc.rel:
+                refs.add(doc.rel)
+        return refs
+
 
 # --------------------------------------------------------------------------
 # Хелперы валидации
@@ -341,6 +392,45 @@ def _resolve_asset(assets_dir, filename: str | None) -> tuple[str | None, bool]:
         return None, False
     path = os.path.join(assets_dir, *clean.split("/"))
     return clean, os.path.isfile(path)
+
+
+def _parse_photos(photos_raw, assets_dir, base: tuple, prefix: str,
+                  issues: list[Issue], default_caption: str) -> list[Photo]:
+    """Разбирает список фото: запись вида «файл + подпись».
+
+    Допустимы обе формы — строка с именем файла и словарь:
+
+        photos:
+          - photos/armirovanie.jpg            # подпись необязательна
+          - file: photos/plitа.jpg
+            caption: "Плита, армирование"
+
+    Отсутствие файла — не ошибка: на странице появится плейсхолдер
+    «место для фото», и сборка не сломается.
+    """
+    photos: list[Photo] = []
+    if not isinstance(photos_raw, list):
+        issues.append(Issue(
+            None, f"{prefix}: «photos» должен быть списком",
+            "каждая фотография — строка с именем файла или {file: …, caption: …}"))
+        return photos
+
+    for j, ph in enumerate(photos_raw):
+        pbase = base + ("photos", str(j))
+        if isinstance(ph, str):
+            ph = {"file": ph}
+        if not isinstance(ph, dict):
+            issues.append(Issue(None,
+                                f"{prefix}.photos[{j + 1}]: ожидается файл и подпись"))
+            continue
+        fname = _text(ph, "file", None, f"{prefix}.photos[{j + 1}].file", issues)
+        caption = _text(ph, "caption", None, f"{prefix}.photos[{j + 1}].caption",
+                        issues, required=False)
+        rel, exists = _resolve_asset(assets_dir, fname)
+        photos.append(Photo(src=rel if exists else None,
+                            caption=caption or default_caption, exists=exists,
+                            rel=rel))
+    return photos
 
 
 # --------------------------------------------------------------------------
@@ -557,35 +647,52 @@ def load_object(data_path, assets_dir, source_label: str | None = None,
         summary = _text(item, "summary", ln(*base, "summary"),
                         f"{prefix}.summary", issues, required=False)
 
-        photos: list[Photo] = []
-        photos_raw = item.get("photos") or []
-        if not isinstance(photos_raw, list):
-            issues.append(Issue(ln(*base, "photos"),
-                                f"{prefix}: «photos» должен быть списком"))
-            photos_raw = []
-        for j, ph in enumerate(photos_raw):
-            pbase = base + ("photos", str(j))
-            if isinstance(ph, str):
-                ph = {"file": ph}
-            if not isinstance(ph, dict):
-                issues.append(Issue(ln(*pbase),
-                                    f"{prefix}.photos[{j + 1}]: ожидается файл и подпись"))
-                continue
-            fname = _text(ph, "file", ln(*pbase, "file"),
-                          f"{prefix}.photos[{j + 1}].file", issues)
-            caption = _text(ph, "caption", ln(*pbase, "caption"),
-                            f"{prefix}.photos[{j + 1}].caption",
-                            issues, required=False)
-            rel, exists = _resolve_asset(assets_dir, fname)
-            if fname and not exists:
-                issues  # файл может отсутствовать — это не ошибка, а плейсхолдер
-            photos.append(Photo(src=rel if exists else None,
-                                caption=caption or "Фото выезда", exists=exists))
+        photos = _parse_photos(item.get("photos") or [], assets_dir, base,
+                               prefix, issues, "Фото выезда")
 
         if date is None:
             continue
         visits.append(Visit(num=num or 0, date=date, stage=stage_name,
                             summary=summary, photos=photos, line=ln(*base)))
+
+    # --- photo_albums -----------------------------------------------------
+    # Тематические подборки фото: контроль качества, скрытые работы,
+    # приёмка узлов. В отличие от выезда, альбом отвечает не на вопрос
+    # «когда приезжали», а на вопрос «что именно снято».
+    photo_albums: list[PhotoAlbum] = []
+    albums_raw = root.get("photo_albums") or []
+    if not isinstance(albums_raw, list):
+        issues.append(Issue(ln("photo_albums"),
+                            "блок «photo_albums» должен быть списком"))
+        albums_raw = []
+    for i, item in enumerate(albums_raw):
+        base = ("photo_albums", str(i))
+        prefix = f"photo_albums[{i + 1}]"
+        if not isinstance(item, dict):
+            issues.append(Issue(ln(*base),
+                                f"{prefix}: альбом должен быть словарём"))
+            continue
+        # Имена с префиксом album_: title и date уже заняты данными самого
+        # объекта, и без префикса заголовок альбома подменял бы название
+        # объекта в собранной странице.
+        album_title = _text(item, "title", ln(*base, "title"),
+                            f"{prefix}.title", issues)
+        album_date = parse_date(item.get("date"), ln(*base, "date"),
+                                f"{prefix}.date", issues, required=False)
+        album_stage = _text(item, "stage", ln(*base, "stage"),
+                            f"{prefix}.stage", issues, required=False)
+        album_note = _text(item, "note", ln(*base, "note"),
+                           f"{prefix}.note", issues, required=False)
+        album_photos = _parse_photos(item.get("photos") or [], assets_dir, base,
+                                     prefix, issues, "Фото объекта")
+        if not album_photos:
+            issues.append(Issue(
+                ln(*base, "photos"),
+                f"{prefix}: в альбоме нет ни одной фотографии",
+                "добавьте список photos или уберите пустой альбом"))
+        photo_albums.append(PhotoAlbum(
+            title=album_title, date=album_date, stage=album_stage,
+            note=album_note, photos=album_photos, line=ln(*base)))
 
     # --- defects ----------------------------------------------------------
     defects: list[Defect] = []
@@ -647,10 +754,12 @@ def load_object(data_path, assets_dir, source_label: str | None = None,
         pb_rel, pb_ok = _resolve_asset(assets_dir, item.get("photo_before"))
         pa_rel, pa_ok = _resolve_asset(assets_dir, item.get("photo_after"))
         photo_before = Photo(src=pb_rel if pb_ok else None,
-                             caption="Фото при обнаружении", exists=pb_ok) \
+                             caption="Фото при обнаружении", exists=pb_ok,
+                             rel=pb_rel) \
             if item.get("photo_before") else None
         photo_after = Photo(src=pa_rel if pa_ok else None,
-                            caption="После устранения", exists=pa_ok) \
+                            caption="После устранения", exists=pa_ok,
+                            rel=pa_rel) \
             if item.get("photo_after") else None
 
         history: list[DefectEvent] = []
@@ -772,7 +881,7 @@ def load_object(data_path, assets_dir, source_label: str | None = None,
             title=doc_title, type_key=type_key,
             type_label=DOC_TYPES.get(type_key, "Документ"),
             date=date, file=rel if exists else None,
-            exists=exists, size=size))
+            exists=exists, size=size, rel=rel))
 
     # --- activity (опционально) ------------------------------------------
     activity: list[ActivityItem] = []
@@ -816,6 +925,7 @@ def load_object(data_path, assets_dir, source_label: str | None = None,
         company=company,
         stages=stages,
         visits=sorted(visits, key=lambda v: v.date, reverse=True),
+        photo_albums=photo_albums,
         defects=defects,
         documents=documents,
         activity=activity,

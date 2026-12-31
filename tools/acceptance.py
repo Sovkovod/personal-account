@@ -149,8 +149,14 @@ def test_missing_files(token):
     print("\n5. Отсутствие файлов не ломает страницу")
     html = read_build(token)
     check("плейсхолдеры «место для фото» есть", "место для фото" in html)
-    check("нет битых <img> на отсутствующие файлы",
-          not re.search(r'<img[^>]+src="[^"]*\.jpg"', html))
+    # Ни один <img> не должен ссылаться на файл, которого нет: у выездов
+    # в демо файлов заведомо нет, значит там обязаны стоять заглушки.
+    # Раньше здесь искали просто «.jpg» — проверка прошла бы и с битой
+    # картинкой на .png, и падала бы, как только в демо появится фото.
+    d = os.path.join(BUILD, token)
+    broken = [u for u in re.findall(r'<img[^>]+src="([^"]+)"', html)
+              if not os.path.isfile(os.path.join(d, u.split("?")[0].replace("/", os.sep)))]
+    check("нет битых <img> на отсутствующие файлы", not broken, str(broken[:3]))
     check("документы без файла → «Файл готовится»", "Файл готовится" in html)
     check("страница валидно закрыта", html.rstrip().endswith("</html>"))
     opens = len(re.findall(r"<div\b", html))
@@ -375,6 +381,106 @@ def test_service_files():
     shutil.rmtree(obj, ignore_errors=True)
 
 
+def test_albums():
+    """Тематические фотоальбомы: сборка, сортировка, заголовок объекта.
+
+    Отдельно проверяем, что заголовок альбома не подменяет название
+    объекта: переменные разбора соседствуют в одной функции, и однажды
+    `title` из альбома уже перекрыл `object.title` в собранной странице.
+    """
+    print("\n10.2. Тематические фотоальбомы")
+    obj = workdir("albums")
+    photos = os.path.join(obj, "assets", "photos")
+    os.makedirs(photos, exist_ok=True)
+    for name in ("a1.jpg", "a2.jpg", "b1.jpg"):
+        open(os.path.join(photos, name), "wb").write(b"jpeg")
+    alb_token = "TestAlbumsAa1Bb2Cc3Dd4Ee5Ff6Gg7Hh"
+    open(os.path.join(obj, "data.yaml"), "w", encoding="utf-8").write(
+        'object:\n'
+        '  title: "Дом с альбомами"\n'
+        '  client: "Тест"\n'
+        '  status: "В работе"\n'
+        f'  token: "{alb_token}"\n'
+        '  contacts:\n'
+        '    engineer: "Инженер"\n'
+        '    phone: "+7-900-000-00-00"\n'
+        '    chat: "https://t.me/test"\n'
+        'stages:\n'
+        '  - name: "Фундамент"\n'
+        '    status: "принят"\n'
+        '    planned: "01.06.2025"\n'
+        '    done: "20.07.2025"\n'
+        '# без даты: должен встать в конец, а не сломать сортировку\n'
+        'photo_albums:\n'
+        '  - title: "Кладка"\n'
+        '    date: "29.11.2026"\n'
+        '    stage: "Коробка"\n'
+        '    photos:\n'
+        '      - file: "photos/b1.jpg"\n'
+        '        caption: "Кладка, узел"\n'
+        '  - title: "Армирование"\n'
+        '    date: "15.11.2026"\n'
+        '    photos:\n'
+        '      - file: "photos/a1.jpg"\n'
+        '      - file: "photos/a2.jpg"\n'
+        '        caption: "Второй снимок"\n'
+        '  - title: "Без даты"\n'
+        '    photos:\n'
+        '      - file: "photos/a1.jpg"\n')
+
+    r = run(["generate.py", obj])
+    m = re.search(r"build/([A-Za-z0-9]{32,})/", r.stdout)
+    if not m:
+        check("объект с альбомами собрался", False, r.stderr[-300:])
+        shutil.rmtree(obj, ignore_errors=True)
+        return
+    tok = m.group(1)
+    html = read_build(tok)
+
+    check("три альбома попали в разметку",
+          html.count('class="album"') == 3,
+          f"найдено {html.count('class=\"album\"')}")
+    check("название объекта не подменено заголовком альбома",
+          "Дом с альбомами" in html and "<title>" in html
+          and "Дом с альбомами" in html.split("<title>")[1].split("</title>")[0])
+    check("фото альбомов попали в <img>",
+          html.count('<img class="ph__img"') == 4,
+          f"найдено {html.count('<img class=\"ph__img\"')}")
+    check("подпись из yaml попала в разметку", "Второй снимок" in html)
+    check("подпись по умолчанию для фото без caption",
+          "Фото объекта" in html)
+    # Демо-объект с датой 29.11 идёт первым, «Без даты» — последним.
+    order = [html.find(t) for t in ("Кладка", "Армирование", "Без даты")]
+    check("альбомы отсортированы: свежие вперёд, без даты в конце",
+          all(x != -1 for x in order) and order == sorted(order), str(order))
+    check("пункт меню «Фотоальбомы» есть", ">Фотоальбомы" in html)
+
+    drop_build(tok)
+    shutil.rmtree(obj, ignore_errors=True)
+
+
+def test_unused_assets():
+    """Файл без ссылки в data.yaml — предупреждение, а не тихая пропажа."""
+    print("\n10.3. Файлы без ссылки в data.yaml")
+    obj = workdir("unused-assets")
+    shutil.copytree(DEMO, obj, dirs_exist_ok=True)
+    retoken(obj, "TestUnusedAssetsXx1Yy2Zz3Ww4Vv5Uu6Tt7")
+    photos = os.path.join(obj, "assets", "photos")
+    os.makedirs(photos, exist_ok=True)
+    # файл положили, а строку в data.yaml дописать забыли
+    open(os.path.join(photos, "IMG_9999.jpg"), "wb").write(b"jpeg")
+    # служебные файлы предупреждения не вызывают
+    open(os.path.join(photos, "README.md"), "w", encoding="utf-8").write("инстр")
+
+    r = run(["generate.py", "--check", obj])
+    out = r.stdout
+    check("неиспользованный файл назван в предупреждении",
+          "IMG_9999.jpg" in out and "без ссылки" in out)
+    check("README.md в предупреждение не попал",
+          "README.md" not in out)
+    shutil.rmtree(obj, ignore_errors=True)
+
+
 def test_pin_gate():
     """PIN: файлы документов закрыты, PIN отсутствует в разметке."""
     print("\n11. PIN-защита документов")
@@ -471,6 +577,8 @@ def main():
     test_noindex_headers(token)
     test_assets_resolve(token)
     test_service_files()
+    test_albums()
+    test_unused_assets()
     test_pin_gate()
     test_publication(token)
 

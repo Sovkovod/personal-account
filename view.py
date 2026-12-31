@@ -214,17 +214,55 @@ def build_view(data: ObjectData) -> dict:
             "photo_count": len(photos),
         })
 
+    # Тематические альбомы: контроль качества, скрытые работы, приёмка.
+    # Свежие — вперёд, альбомы без даты идут в конец (дата необязательна).
+    # Сортируем по настоящей дате, а не по строке «дд.мм.гггг»: строкой
+    # «03.12.2026» оказалось бы больше «26.11.2026».
+    albums = []
+    for i, a in enumerate(data.photo_albums):
+        photos = [_photo_view(p, f"a{i}-{j}") for j, p in enumerate(a.photos)]
+        albums.append({
+            "_date": a.date or dt.date.min,
+            "title": a.title,
+            "slug": f"album-{i + 1}",
+            "date": fmt_date(a.date),
+            "date_label": human_date(a.date, with_year=True),
+            "stage": a.stage,
+            "note": a.note,
+            "photos": photos,
+            "photo_count": len(photos),
+            "has_date": a.date is not None,
+        })
+    # Сначала альбомы с датой (свежие вперёд), затем без даты — как заданы.
+    # Сортировка устойчивая, поэтому альбомы без даты сохраняют порядок
+    # из data.yaml.
+    albums.sort(key=lambda x: (x["has_date"], x["_date"]), reverse=True)
+    for a in albums:
+        del a["_date"], a["has_date"]
+
     documents = []
     # Документы могут быть закрыты PIN-кодом. Тогда их файлы лежат не в
     # assets/, а в каталоге с именем-хешем (см. generate.py), и URL
     # появляется только после ввода PIN — в разметке его нет.
     gated = bool(data.pin_documents)
     for doc in data.documents:
+        # Значок показывает настоящее расширение: в разделе лежат не только
+        # PDF, а «PDF» на файле .docx вводит в заблуждение.
+        name = doc.rel or doc.file or ""
+        ext = name.rsplit(".", 1)[-1].upper() if "." in name else ""
+        # 5+ символов — это уже не расширение, а часть имени: не показываем.
+        if doc.exists:
+            ext = ext if 0 < len(ext) <= 4 else "ФАЙЛ"
+        else:
+            ext = ""
         documents.append({
             "title": doc.title,
             "type_label": doc.type_label,
             "date": fmt_date(doc.date),
-            "filename": doc.file,
+            # rel, а не file: file обнуляется, когда файла нет, а имя для
+            # скачивания нужно ровно у существующего документа.
+            "filename": name,
+            "ext": ext,
             "url": None if (gated or not doc.exists)
                    else f"{ASSETS_PREFIX}{doc.file}",
             "gated": gated and doc.exists,
@@ -284,6 +322,9 @@ def build_view(data: ObjectData) -> dict:
         "overdue_count": len(overdue),
         "visits": visits,
         "visit_count": len(visits),
+        "albums": albums,
+        "album_count": len(albums),
+        "album_photo_count": sum(a["photo_count"] for a in albums),
         "documents": documents,
         "document_count": len(documents),
         "next_visit": {
