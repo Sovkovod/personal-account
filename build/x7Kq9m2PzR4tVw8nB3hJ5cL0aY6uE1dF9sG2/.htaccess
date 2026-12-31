@@ -1,0 +1,22 @@
+# Приватная страница объекта: закрыта от поисковых систем
+<IfModule mod_headers.c>
+  Header always set X-Robots-Tag "noindex, nofollow, noarchive, nosnippet"
+  Header always set X-Content-Type-Options "nosniff"
+  Header always set X-Frame-Options "SAMEORIGIN"
+  Header always set Referrer-Policy "no-referrer"
+</IfModule>
+
+# Кэширование статики: шрифты и стили меняются редко
+<IfModule mod_expires.c>
+  ExpiresActive On
+  ExpiresByType text/css "access plus 7 days"
+  ExpiresByType application/javascript "access plus 7 days"
+  ExpiresByType font/woff2 "access plus 365 days"
+  ExpiresByType image/jpeg "access plus 30 days"
+</IfModule>
+
+# Никаких листингов каталогов: иначе закрытую папку с документами
+# можно будет найти перебором имён.
+Options -Indexes
+
+DirectoryIndex index.html

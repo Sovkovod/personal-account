@@ -1,0 +1,527 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>{{ view.object.title }} — личный кабинет объекта</title>
+<meta name="description" content="Ход строительства, отчёты выездов, дефекты и документы по объекту {{ view.object.title }}.">
+
+<!-- Приватность: страница не индексируется и не попадает в архивы -->
+<meta name="robots" content="noindex, nofollow, noarchive, nosnippet, noimageindex">
+<meta name="googlebot" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="format-detection" content="telephone=no">
+
+<meta name="theme-color" content="#F1F0EE">
+<meta name="color-scheme" content="light">
+
+<!-- Ссылка на приватную страницу — единственный доступ клиента -->
+<link rel="canonical" href="./">
+
+<link rel="preload" href="assets/fonts/onest-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="assets/fonts/onest-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="assets/style.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231E3A2B'/%3E%3Cpath d='M8 21V13l8-5 8 5v8' stroke='%23F1F0EE' stroke-width='2' fill='none' stroke-linejoin='round'/%3E%3Cpath d='M13 22v-5h6v5' stroke='%23D97B3F' stroke-width='2' fill='none'/%3E%3C/svg%3E">
+</head>
+<body>
+<a class="skip-link" href="#overview">Перейти к содержимому</a>
+
+<!-- ===================== ШАПКА ===================== -->
+<header class="hdr" data-hdr>
+  <div class="shell hdr__in">
+    <a class="mark" href="#overview" aria-label="{{ view.object.company or 'Технадзор' }} — на главную объекта">
+      <span class="mark__name">{{ view.object.company or "Технадзор" }}</span>
+      <span class="mark__tag">личный кабинет объекта</span>
+    </a>
+
+    <nav class="nav" aria-label="Разделы страницы">
+      <ul class="nav__list" data-nav>
+        <li><a class="nav__link is-active" href="#overview">Обзор</a></li>
+        <li><a class="nav__link" href="#stages">Этапы</a></li>
+        <li><a class="nav__link" href="#defects">Дефекты{% if view.open_count %}<span class="nav__dot num">{{ view.open_count }}</span>{% endif %}</a></li>
+        <li><a class="nav__link" href="#visits">Фото</a></li>
+        <li><a class="nav__link" href="#documents">Документы</a></li>
+        <li><a class="nav__link" href="#contacts">Контакты</a></li>
+      </ul>
+    </nav>
+
+    {% if view.object.phone_href %}
+    <div class="hdr__cta">
+      <a class="btn btn--ghost btn--sm" href="{{ view.object.phone_href }}">
+        <svg class="btn__ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M21 16.9v2.6a1.7 1.7 0 0 1-1.9 1.7 17 17 0 0 1-7.4-2.6 16.7 16.7 0 0 1-5.1-5.1A17 17 0 0 1 4 6.1 1.7 1.7 0 0 1 5.7 4.2h2.6a1.7 1.7 0 0 1 1.7 1.5c.1.8.3 1.6.6 2.4a1.7 1.7 0 0 1-.4 1.8l-1.1 1.1a13.6 13.6 0 0 0 5.1 5.1l1.1-1.1a1.7 1.7 0 0 1 1.8-.4c.8.3 1.6.5 2.4.6a1.7 1.7 0 0 1 1.5 1.7Z" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span class="vh">Позвонить:</span>{{ view.object.phone }}
+      </a>
+    </div>
+    {% endif %}
+  </div>
+</header>
+
+<main id="main">
+
+<!-- ===================== ЗАГОЛОВОК + ОБЗОР ===================== -->
+<section class="section section--tight hero" id="overview">
+  <div class="shell">
+    <div class="hero__top">
+      <span class="hero__eyebrow">Личный кабинет объекта</span>
+      <span class="chip chip--{{ 'work' if view.object.status_key == 'в работе' else ('done' if view.object.status_key == 'сдан' else 'warranty') }}">{{ view.object.status_label }}</span>
+    </div>
+
+    <h1 class="hero__title">{{ view.object.title }}</h1>
+
+    <div class="hero__sub">
+      <div class="hero__meta">
+        {% if view.object.address %}<span>Адрес&nbsp;— <b>{{ view.object.address }}</b></span>{% endif %}
+        <span>Заказчик&nbsp;— <b>{{ view.object.client }}</b></span>
+      </div>
+    </div>
+
+    <div class="hero__actions">
+      {% if view.object.phone_href %}
+      <a class="btn" href="{{ view.object.phone_href }}">
+        <svg class="btn__ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M21 16.9v2.6a1.7 1.7 0 0 1-1.9 1.7 17 17 0 0 1-7.4-2.6 16.7 16.7 0 0 1-5.1-5.1A17 17 0 0 1 4 6.1 1.7 1.7 0 0 1 5.7 4.2h2.6a1.7 1.7 0 0 1 1.7 1.5c.1.8.3 1.6.6 2.4a1.7 1.7 0 0 1-.4 1.8l-1.1 1.1a13.6 13.6 0 0 0 5.1 5.1l1.1-1.1a1.7 1.7 0 0 1 1.8-.4c.8.3 1.6.5 2.4.6a1.7 1.7 0 0 1 1.5 1.7Z" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        Позвонить инженеру
+      </a>
+      {% endif %}
+      {% if view.object.chat %}
+      <a class="btn btn--ghost" href="{{ view.object.chat }}" target="_blank" rel="noopener noreferrer">
+        <svg class="btn__ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 9 9 0 0 1-3.9-.9L3 21l1.9-4.6A8.4 8.4 0 0 1 3.7 11.5a8.4 8.4 0 0 1 8.4-8.4A8.4 8.4 0 0 1 21 11.5Z" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        {{ view.object.chat_label }}
+      </a>
+      {% endif %}
+    </div>
+
+    <!-- три плитки -->
+    <div class="tiles">
+      <article class="tile tile--accent">
+        <span class="tile__label">Текущий этап</span>
+        <div class="tile__value tile__value--sm">{{ view.current.name }}</div>
+        <div class="tile__bar" role="img" aria-label="Готовность этапа {{ view.current.percent }} процентов">
+          <i style="width: {{ view.current.percent }}%"></i>
+        </div>
+        <p class="tile__note">
+          Готовность <b class="num">{{ view.current.percent }}%</b>
+          {%- if view.current.total %} · этап {{ view.current.index }} из {{ view.current.total }}{% endif %}
+        </p>
+      </article>
+
+      <article class="tile">
+        <span class="tile__label">Следующий выезд</span>
+        {% if view.next_visit %}
+          <div class="tile__value num">{{ view.next_visit.date }}</div>
+          <p class="tile__note">
+            {{ view.next_visit.weekday | capitalize }}{% if view.next_visit.stage %} · {{ view.next_visit.stage }}{% endif %}
+            {% if view.next_visit.summary %}<br>{{ view.next_visit.summary }}{% endif %}
+          </p>
+          {% if view.next_visit.days_left is not none and view.next_visit.days_left >= 0 %}
+            {% if view.next_visit.days_left == 0 %}
+            <span class="tile__when"><b>Сегодня</b></span>
+            {% elif view.next_visit.days_left == 1 %}
+            <span class="tile__when"><b>Завтра</b></span>
+            {% else %}
+            <span class="tile__when">через <b class="num">{{ view.next_visit.days_left }}</b> {{ "день" if view.next_visit.days_left % 10 == 1 and view.next_visit.days_left != 11 else ("дня" if view.next_visit.days_left % 10 in (2,3,4) and view.next_visit.days_left not in (12,13,14) else "дней") }}</span>
+            {% endif %}
+          {% endif %}
+        {% else %}
+          <div class="tile__value tile__value--sm" style="color: var(--muted)">Не назначен</div>
+          <p class="tile__note">
+            {% if view.last_visit %}Последний выезд — {{ view.last_visit.date }}{% else %}Выезды ещё не проводились{% endif %}
+          </p>
+        {% endif %}
+      </article>
+
+      <article class="tile{% if view.open_count %} tile--alert{% endif %}">
+        <span class="tile__label">Открытые дефекты</span>
+        <div class="tile__value tile__num">{{ view.open_count }}</div>
+        <p class="tile__note">
+          {% if view.open_count %}
+            {% if view.overdue_count %}
+              <b>{{ view.overdue_count }}</b> просрочено · всего найдено {{ view.defect_count }}
+            {% else %}
+              Всего найдено {{ view.defect_count }} · {{ view.closed_count }} закрыто
+            {% endif %}
+          {% else %}
+            Замечаний нет · закрыто {{ view.closed_count }}
+          {% endif %}
+        </p>
+      </article>
+    </div>
+
+    <!-- шкала прогресса по этапам -->
+    <div class="progress">
+      <div class="progress__head">
+        <span class="progress__title">Готовность объекта</span>
+        <span class="progress__total"><b class="num">{{ view.progress }}%</b> · принято {{ view.stages_done }} из {{ view.stage_total }}</span>
+      </div>
+      <div class="scale">
+        <div class="scale__line"></div>
+        <div class="scale__fill" style="width: {{ view.progress }}%"></div>
+        <ol class="scale__steps">
+          {% for s in view.stages %}
+          <li class="scale__step is-{{ s.status_key }}" title="{{ s.name }} — {{ s.status_label }}">
+            <span class="scale__name">{{ s.name }}</span>
+          </li>
+          {% endfor %}
+        </ol>
+        <p class="scale__caption">
+          Сейчас: <b>{{ view.current.name }}</b>
+          {%- if view.current.total %} · этап {{ view.current.index }} из {{ view.current.total }}{% endif %}
+          {%- if view.stages_done %} · принято {{ view.stages_done }}{% endif %}
+        </p>
+      </div>
+    </div>
+
+    <!-- лента последней активности -->
+    {% if view.activity %}
+    <div class="feed">
+      <h2 class="feed__title">Последняя активность</h2>
+      <ol class="feed__list">
+        {% for a in view.activity %}
+        <li class="feed__item">
+          <span class="feed__ico{% if a.kind == 'defect' %} feed__ico--defect{% elif a.kind == 'stage' %} feed__ico--stage{% endif %}" aria-hidden="true">
+            {%- if a.kind == 'visit' %}В{% elif a.kind == 'defect' %}Д{% elif a.kind == 'stage' %}Э{% else %}·{% endif -%}
+          </span>
+          <div class="feed__body">
+            <div class="feed__date">{{ a.date_label }}</div>
+            <div class="feed__text">{{ a.text }}</div>
+          </div>
+        </li>
+        {% endfor %}
+      </ol>
+    </div>
+    {% endif %}
+  </div>
+</section>
+
+<!-- ===================== ЭТАПЫ ===================== -->
+<section class="section" id="stages">
+  <div class="shell">
+    <div class="sec-head">
+      <span class="sec-label">01 — Ход стройки</span>
+      <h2 class="sec-title">
+        <span class="tw"><span>Этапы работ</span><span class="gray">от фундамента до сдачи</span></span>
+      </h2>
+    </div>
+
+    <ol class="timeline">
+      {% for s in view.stages %}
+      <li class="tl-item tl-item--{{ s.status_key }}{% if s.is_current %} tl-item--current{% endif %}">
+        <div class="tl-item__rail" aria-hidden="true"><span class="tl-item__dot"></span></div>
+        <div class="tl-item__body">
+          <h3 class="tl-item__name">
+            <span class="tl-item__idx num">{{ s.num }}</span>
+            {{ s.name }}
+          </h3>
+          {% if s.comment %}<p class="tl-item__comment">{{ s.comment }}</p>{% endif %}
+          <div class="tl-item__dates">
+            {% if s.planned %}<span>План — <b>{{ s.planned }}</b></span>{% endif %}
+            {% if s.done %}<span>Принят — <b>{{ s.done }}</b></span>{% endif %}
+          </div>
+        </div>
+        <div class="tl-item__status">
+          <span class="chip chip--{% if s.status_key == 'work' %}work{% elif s.status_key == 'done' %}done{% elif s.status_key == 'check' %}check{% else %}none{% endif %}">{{ s.status_label }}</span>
+        </div>
+      </li>
+      {% endfor %}
+    </ol>
+  </div>
+</section>
+
+<!-- ===================== ДЕФЕКТЫ ===================== -->
+<section class="section section--paper2" id="defects">
+  <div class="shell">
+    <div class="sec-head">
+      <span class="sec-label">02 — Контроль качества</span>
+      <h2 class="sec-title">
+        <span class="tw"><span>Дефекты и замечания</span><span class="gray">с фото, нормой и сроком</span></span>
+      </h2>
+    </div>
+
+    {% if view.defect_count %}
+    <div class="defect-bar">
+      <div class="filters" role="group" aria-label="Фильтр дефектов по статусу">
+        <button class="filter" data-defect-filter="all" aria-pressed="true">
+          Все <span class="filter__n num">{{ view.defect_count }}</span>
+        </button>
+        <button class="filter" data-defect-filter="open" aria-pressed="false">
+          Открытые <span class="filter__n num">{{ view.open_count }}</span>
+        </button>
+        <button class="filter" data-defect-filter="closed" aria-pressed="false">
+          Закрытые <span class="filter__n num">{{ view.closed_count }}</span>
+        </button>
+      </div>
+      <span class="tile__note" data-defect-summary>
+        Открытые замечания выделены&nbsp;— это то, что сейчас требует действий
+      </span>
+    </div>
+
+    <div class="defects" data-defects>
+      {% for d in view.defects %}
+      <article class="defect{% if not d.is_open %} defect--closed{% endif %}"
+               data-defect
+               data-state="{{ 'open' if d.is_open else 'closed' }}"
+               data-status="{{ d.status_key }}">
+        <div class="defect__media">
+          {% if d.before %}
+            {% if d.before.real %}
+            <figure class="ph">
+              <img class="ph__img" src="{{ d.before.src }}" alt="{{ d.before.caption }}" loading="lazy" decoding="async" data-zoom data-caption="{{ d.before.caption }}">
+              <figcaption class="ph__cap">{{ d.before.caption }}</figcaption>
+            </figure>
+            {% else %}
+            <figure class="ph ph--empty ph--{{ d.before.variant }}">
+              <span class="ph__mark">место для фото<br>{{ d.before.label }}</span>
+              <figcaption class="ph__cap">{{ d.before.caption }}</figcaption>
+            </figure>
+            {% endif %}
+          {% endif %}
+          {% if d.after %}
+            {% if d.after.real %}
+            <figure class="ph">
+              <img class="ph__img" src="{{ d.after.src }}" alt="{{ d.after.caption }}" loading="lazy" decoding="async" data-zoom data-caption="{{ d.after.caption }}">
+              <figcaption class="ph__cap">{{ d.after.caption }}</figcaption>
+            </figure>
+            {% else %}
+            <figure class="ph ph--empty ph--{{ d.after.variant }}">
+              <span class="ph__mark">место для фото<br>{{ d.after.label }}</span>
+              <figcaption class="ph__cap">{{ d.after.caption }}</figcaption>
+            </figure>
+            {% endif %}
+          {% endif %}
+        </div>
+
+        <div class="defect__main">
+          <div class="defect__head">
+            <span class="defect__id">{{ d.id }}</span>
+            <span class="chip chip--{% if d.status_key in ('найдено', 'у бригады') %}check{% else %}done{% endif %}">{{ d.status_label }}</span>
+            {% if d.is_overdue %}<span class="chip chip--check" style="background:#F3E4DE;color:#A8442B">Срок истёк</span>{% endif %}
+          </div>
+
+          <h3 class="defect__title">{{ d.place }}</h3>
+          <p class="defect__desc">{{ d.description }}</p>
+
+          <div class="defect__facts">
+            {% if d.norm %}
+            <div class="fact">
+              <div class="fact__k">Норма</div>
+              <div class="fact__v">{{ d.norm }}</div>
+            </div>
+            {% endif %}
+            {% if d.deadline %}
+            <div class="fact{% if d.is_overdue %} fact--overdue{% endif %}">
+              <div class="fact__k">Устранить до</div>
+              <div class="fact__v"><b>{{ d.deadline }}</b>{% if d.is_overdue %} · просрочено{% endif %}</div>
+            </div>
+            {% endif %}
+            {% if d.found_date %}
+            <div class="fact">
+              <div class="fact__k">Обнаружен</div>
+              <div class="fact__v"><b>{{ d.found_date }}</b>{% if d.stage %} · {{ d.stage }}{% endif %}</div>
+            </div>
+            {% endif %}
+          </div>
+
+          <ol class="chain" aria-label="Цепочка статусов дефекта">
+            {% for step in d.steps %}
+            <li class="chain__step chain__step--{{ step.state }}">{{ step.label }}</li>
+            {% if not loop.last %}<li class="chain__sep" aria-hidden="true"></li>{% endif %}
+            {% endfor %}
+          </ol>
+
+          {% if d.history %}
+          <div class="history">
+            {% for h in d.history %}
+            <span class="history__item"><b>{{ h.date }}</b> {{ h.label }}</span>
+            {% endfor %}
+          </div>
+          {% endif %}
+        </div>
+      </article>
+      {% endfor %}
+    </div>
+
+    <p class="empty-note" data-defect-empty hidden>В этой категории дефектов нет.</p>
+    {% else %}
+    <p class="empty-note">По объекту не зафиксировано ни одного дефекта.</p>
+    {% endif %}
+  </div>
+</section>
+
+<!-- ===================== ФОТО И ВЫЕЗДЫ ===================== -->
+<section class="section" id="visits">
+  <div class="shell">
+    <div class="sec-head">
+      <span class="sec-label">03 — Фотофиксация</span>
+      <h2 class="sec-title">
+        <span class="tw"><span>Отчёты выездов</span><span class="gray">с фотографиями и выводами</span></span>
+      </h2>
+    </div>
+
+    {% if view.visits %}
+    <div class="visits">
+      {% for v in view.visits %}
+      <article class="visit">
+        <header class="visit__head">
+          <div class="visit__meta">
+            <span class="visit__num num">Выезд {{ v.num_label }}</span>
+            <span class="visit__date num">{{ v.date }}</span>
+            {% if v.stage %}<span class="chip chip--none">{{ v.stage }}</span>{% endif %}
+          </div>
+          {% if v.summary %}<p class="visit__summary">{{ v.summary }}</p>{% endif %}
+        </header>
+
+        {% if v.photos %}
+        <div class="gallery">
+          {% for p in v.photos %}
+            {% if p.real %}
+            <figure class="ph gallery__item">
+              <img class="ph__img" src="{{ p.src }}" alt="{{ p.caption }}" loading="lazy" decoding="async" data-zoom data-caption="{{ p.caption }}">
+              <figcaption class="ph__cap">{{ p.caption }}</figcaption>
+            </figure>
+            {% else %}
+            <figure class="ph ph--empty ph--{{ p.variant }} gallery__item">
+              <span class="ph__mark">место для фото</span>
+              <figcaption class="ph__cap">{{ p.caption }}</figcaption>
+            </figure>
+            {% endif %}
+          {% endfor %}
+        </div>
+        {% else %}
+        <p class="visit__nophoto">Фотографии к этому выезду не приложены.</p>
+        {% endif %}
+      </article>
+      {% endfor %}
+    </div>
+    {% else %}
+    <p class="empty-note">Отчёты выездов появятся здесь после первого посещения объекта.</p>
+    {% endif %}
+  </div>
+</section>
+
+<!-- ===================== ДОКУМЕНТЫ ===================== -->
+<section class="section section--paper2" id="documents">
+  <div class="shell">
+    <div class="sec-head">
+      <span class="sec-label">04 — Документы</span>
+      <h2 class="sec-title">
+        <span class="tw"><span>Договор, смета, акты</span><span class="gray">всё в одном месте</span></span>
+      </h2>
+    </div>
+
+    {% if view.object.pin %}
+    <div class="doc-gate" data-doc-gate data-token="{{ view.object.token }}"
+         data-rounds="{{ view.object.pin_rounds }}">
+      <h3 class="doc-gate__title">Раздел защищён PIN-кодом</h3>
+      <p class="doc-gate__text">PIN-код выдаётся отдельно от ссылки на страницу. Введите его, чтобы открыть документы.</p>
+      <form class="doc-gate__form" data-pin-form novalidate>
+        <label class="vh" for="pin-input">PIN-код</label>
+        <input class="input" id="pin-input" name="pin" type="password" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="PIN-код">
+        <button class="btn btn--sm" type="submit">Открыть</button>
+      </form>
+      <p class="doc-gate__err" data-pin-error hidden>Неверный PIN-код. Проверьте и попробуйте снова.</p>
+    </div>
+    <div data-doc-body hidden>
+    {% endif %}
+
+      {% if view.documents %}
+      <div class="docs">
+        {% for doc in view.documents %}
+        <div class="doc">
+          <span class="doc__ico{% if doc.exists %} doc__ico--file{% endif %}" aria-hidden="true">
+            {%- if doc.exists %}PDF{% else %}—{% endif -%}
+          </span>
+          <div>
+            <div class="doc__title">{{ doc.title }}</div>
+            <div class="doc__meta">
+              <span>{{ doc.type_label }}</span>
+              {% if doc.date %}<span class="num">{{ doc.date }}</span>{% endif %}
+              {% if doc.size %}<span class="num">{{ doc.size }}</span>{% endif %}
+            </div>
+          </div>
+          <div class="doc__action">
+            {% if doc.exists %}
+            {% if doc.gated %}
+            <a class="btn btn--ghost btn--sm" href="#" data-doc-link
+               data-filename="{{ doc.filename }}" download hidden>Скачать</a>
+            {% else %}
+            <a class="btn btn--ghost btn--sm" href="{{ doc.url }}" download>Скачать</a>
+            {% endif %}
+            {% else %}
+            <span class="doc__placeholder">Файл готовится</span>
+            {% endif %}
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+      {% else %}
+      <p class="empty-note">Документы по объекту ещё не загружены.</p>
+      {% endif %}
+
+    {% if view.object.pin %}
+    </div>
+    {% endif %}
+
+    <p class="doc__note">
+      Документы содержат конфиденциальные сведения об объекте. Страница доступна только по персональной ссылке и закрыта от поисковых систем.
+    </p>
+  </div>
+</section>
+
+<!-- ===================== КОНТАКТЫ ===================== -->
+<section class="section" id="contacts">
+  <div class="shell">
+    <div class="contact section--dark">
+      <div class="contact__grid">
+        <div>
+          <span class="sec-label" style="color: var(--muted-dark)">05 — Связь</span>
+          <h2 class="contact__title" style="margin-top: 12px">Вопрос по объекту?<br>Напишите инженеру.</h2>
+          <p class="contact__person">
+            {% if view.object.engineer %}<b>{{ view.object.engineer }}</b>{% else %}<b>Инженер технадзора</b>{% endif %}
+            {% if view.object.company %} · {{ view.object.company }}{% endif %}
+          </p>
+        </div>
+        <div class="contact__actions">
+          {% if view.object.chat %}
+          <a class="btn btn--light" href="{{ view.object.chat }}" target="_blank" rel="noopener noreferrer">
+            <svg class="btn__ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 9 9 0 0 1-3.9-.9L3 21l1.9-4.6A8.4 8.4 0 0 1 3.7 11.5a8.4 8.4 0 0 1 8.4-8.4A8.4 8.4 0 0 1 21 11.5Z" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            {{ view.object.chat_label }}
+          </a>
+          {% endif %}
+          {% if view.object.phone_href %}
+          <a class="btn btn--ghost" href="{{ view.object.phone_href }}">
+            <svg class="btn__ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M21 16.9v2.6a1.7 1.7 0 0 1-1.9 1.7 17 17 0 0 1-7.4-2.6 16.7 16.7 0 0 1-5.1-5.1A17 17 0 0 1 4 6.1 1.7 1.7 0 0 1 5.7 4.2h2.6a1.7 1.7 0 0 1 1.7 1.5c.1.8.3 1.6.6 2.4a1.7 1.7 0 0 1-.4 1.8l-1.1 1.1a13.6 13.6 0 0 0 5.1 5.1l1.1-1.1a1.7 1.7 0 0 1 1.8-.4c.8.3 1.6.5 2.4.6a1.7 1.7 0 0 1 1.5 1.7Z" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            {{ view.object.phone }}
+          </a>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<!-- ===================== ПОДВАЛ ===================== -->
+<footer class="foot">
+  <div class="shell foot__in">
+    <p class="foot__note">
+      Страница обновляется специалистом технадзора. Данные актуальны на {{ view.generated }}.
+      Ссылка персональная&nbsp;— просим не пересылать её третьим лицам.
+    </p>
+    <p>© {{ view.generated_year }} {{ view.object.company or "Технадзор" }}</p>
+  </div>
+</footer>
+
+<!-- лайтбокс для фото -->
+<div class="lb" data-lightbox hidden role="dialog" aria-modal="true" aria-label="Просмотр фотографии">
+  <button class="lb__close" data-lb-close aria-label="Закрыть">✕</button>
+  <button class="lb__nav lb__nav--prev" data-lb-prev aria-label="Предыдущее фото">‹</button>
+  <button class="lb__nav lb__nav--next" data-lb-next aria-label="Следующее фото">›</button>
+  <figure class="lb__fig">
+    <img class="lb__img" data-lb-img src="" alt="">
+    <figcaption class="lb__cap" data-lb-cap></figcaption>
+  </figure>
+</div>
+
+<script src="assets/app.js" defer></script>
+</body>
+</html>

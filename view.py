@@ -1,0 +1,320 @@
+"""Подготовка данных для шаблона: лента активности, форматирование, view-модель.
+
+Здесь вся «умная» логика, которой не место в HTML:
+  * автолента событий из выездов и смены статусов дефектов;
+  * русские подписи статусов, дат и склонений;
+  * пресеты демо-фото, если aссетов нет.
+
+Шаблон получает уже готовые строки — оператор может менять текст,
+не заглядывая в код.
+"""
+from __future__ import annotations
+
+import datetime as dt
+
+from model import (
+    ActivityItem, DEFECT_CHAIN, DEFECT_STATUS_LABEL, ObjectData,
+    fmt_date, fmt_date_short,
+)
+from pin import PBKDF2_ROUNDS as PIN_ROUNDS
+
+MONTHS_GEN = ("января", "февраля", "марта", "апреля", "мая", "июня",
+              "июля", "августа", "сентября", "октября", "ноября", "декабря")
+WEEKDAYS = ("понедельник", "вторник", "среда", "четверг", "пятница",
+            "суббота", "воскресенье")
+
+# Файлы объекта лежат в подпапке assets/ — ссылки в разметке должны
+# указывать туда же, иначе фото и документы не откроются.
+ASSETS_PREFIX = "assets/"
+
+
+def plural(n: int, one: str, few: str, many: str) -> str:
+    """1 замечание / 2 замечания / 5 замечаний."""
+    n = abs(int(n)) % 100
+    if 11 <= n <= 14:
+        return many
+    n %= 10
+    if n == 1:
+        return one
+    if 2 <= n <= 4:
+        return few
+    return many
+
+
+def human_date(value, with_year: bool = False) -> str:
+    if not value:
+        return ""
+    text = fmt_date_short(value)
+    return f"{text} {value.year}" if with_year else text
+
+
+def days_word(n: int) -> str:
+    return plural(n, "день", "дня", "дней")
+
+
+# --------------------------------------------------------------------------
+# Лента активности
+# --------------------------------------------------------------------------
+
+def build_activity(data: ObjectData, limit: int = 7) -> list[dict]:
+    """Собирает ленту: если оператор задал activity вручную — берём её,
+    иначе выводим автоматически из выездов, дефектов и этапов."""
+    items: list[dict] = []
+
+    if data.activity:
+        for a in data.activity:
+            items.append({
+                "date": a.date,
+                "date_label": human_date(a.date, with_year=True),
+                "text": a.text,
+                "kind": a.kind,
+            })
+    else:
+        for v in data.done_visits:
+            found = [d for d in data.defects if d.found_date == v.date]
+            text = f"Отчёт по выезду №{v.num}"
+            if v.stage:
+                text += f", этап «{v.stage}»"
+            if found:
+                text += (f", найдено {len(found)} "
+                         f"{plural(len(found), 'замечание', 'замечания', 'замечаний')}")
+            items.append({
+                "date": v.date,
+                "date_label": human_date(v.date, with_year=True),
+                "text": text,
+                "kind": "visit",
+            })
+
+        for d in data.defects:
+            for ev in d.history:
+                if ev.status_key == "найдено":
+                    text = f"Дефект {d.id} выявлен — {d.place or 'объект'}"
+                elif ev.status_key == "принято":
+                    text = f"Дефект {d.id} устранён, принят инженером"
+                elif ev.status_key == "устранено":
+                    text = f"Дефект {d.id} отмечен устранённым, ждёт проверки"
+                else:
+                    text = f"Дефект {d.id} передан бригаде"
+                items.append({
+                    "date": ev.date,
+                    "date_label": human_date(ev.date, with_year=True),
+                    "text": text,
+                    "kind": "defect",
+                })
+
+        for s in data.stages:
+            if s.status_key in ("check", "done") and (s.done or s.planned):
+                when = s.done or s.planned
+                verb = "принят" if s.status_key == "done" else "предъявлен к приёмке"
+                items.append({
+                    "date": when,
+                    "date_label": human_date(when, with_year=True),
+                    "text": f"Этап «{s.name}» {verb}",
+                    "kind": "stage",
+                })
+
+    items.sort(key=lambda x: x["date"], reverse=True)
+    return items[:limit]
+
+
+# --------------------------------------------------------------------------
+# Пресеты заглушек для фото
+# --------------------------------------------------------------------------
+
+# Пять нейтральных «чертёжных» пресетов. Плейсхолдер рисуется в CSS/SVG,
+# поэтому не тянет ни одного байта изображения.
+PHOTO_PRESETS = (
+    ("wall", "Кладка · стена"),
+    ("roof", "Кровля · скат"),
+    ("slab", "Плита · армирование"),
+    ("frame", "Каркас · узел"),
+    ("site", "Участок · общий вид"),
+)
+
+
+def placeholder_variant(seed: str) -> str:
+    return PHOTO_PRESETS[sum(seed.encode("utf-8")) % len(PHOTO_PRESETS)][0]
+
+
+def placeholder_label(seed: str) -> str:
+    return PHOTO_PRESETS[sum(seed.encode("utf-8")) % len(PHOTO_PRESETS)][1]
+
+
+# --------------------------------------------------------------------------
+# View-модель
+# --------------------------------------------------------------------------
+
+class PinRequired(Exception):
+    pass
+
+
+def build_view(data: ObjectData) -> dict:
+    stages = []
+    total = len(data.stages)
+    for i, s in enumerate(data.stages):
+        stages.append({
+            "num": f"{i + 1:02d}",
+            "name": s.name,
+            "status_key": s.status_key,
+            "status_label": s.status_label,
+            "planned": fmt_date(s.planned),
+            "done": fmt_date(s.done),
+            "comment": s.comment,
+            "is_current": data.current_stage is s,
+        })
+
+    defects = []
+    for d in sorted(data.defects, key=lambda x: x.id):
+        step_states = []
+        for idx, key in enumerate(DEFECT_CHAIN):
+            if idx < d.chain_index:
+                state = "past"
+            elif idx == d.chain_index:
+                state = "now"
+            else:
+                state = "future"
+            step_states.append({
+                "key": key,
+                "label": DEFECT_STATUS_LABEL[key],
+                "state": state,
+            })
+        defects.append({
+            "id": d.id,
+            "status_key": d.status_key,
+            "status_label": d.status_label,
+            "is_open": d.is_open,
+            "is_overdue": d.is_overdue,
+            "found_date": fmt_date(d.found_date),
+            "stage": d.stage,
+            "place": d.place,
+            "description": d.description,
+            "norm": d.norm,
+            "deadline": fmt_date(d.deadline),
+            "deadline_label": human_date(d.deadline, with_year=False),
+            "steps": step_states,
+            "before": _photo_view(d.photo_before, d.id + "-b"),
+            "after": _photo_view(d.photo_after, d.id + "-a"),
+            "history": [
+                {"date": fmt_date(ev.date), "label": ev.status_label}
+                for ev in sorted(d.history, key=lambda e: e.date)
+            ] if d.history else [],
+        })
+
+    visits = []
+    for v in data.done_visits:
+        photos = [_photo_view(p, f"v{v.num}-{i}") for i, p in enumerate(v.photos)]
+        visits.append({
+            "num": v.num,
+            "num_label": f"№{v.num}",
+            "date": fmt_date(v.date),
+            "date_label": human_date(v.date, with_year=True),
+            "stage": v.stage,
+            "summary": v.summary,
+            "photos": photos,
+            "photo_count": len(photos),
+        })
+
+    documents = []
+    # Документы могут быть закрыты PIN-кодом. Тогда их файлы лежат не в
+    # assets/, а в каталоге с именем-хешем (см. generate.py), и URL
+    # появляется только после ввода PIN — в разметке его нет.
+    gated = bool(data.pin_documents)
+    for doc in data.documents:
+        documents.append({
+            "title": doc.title,
+            "type_label": doc.type_label,
+            "date": fmt_date(doc.date),
+            "filename": doc.file,
+            "url": None if (gated or not doc.exists)
+                   else f"{ASSETS_PREFIX}{doc.file}",
+            "gated": gated and doc.exists,
+            "exists": doc.exists,
+            "size": doc.size,
+        })
+
+    open_defects = data.open_defects
+    closed_defects = data.closed_defects
+    overdue = [d for d in open_defects if d.is_overdue]
+
+    nxt = data.next_visit
+    last = data.last_visit
+    planned = [v for v in data.visits if v.is_planned]
+    planned = sorted(planned, key=lambda v: v.date)
+
+    current = data.current_stage
+    current_percent = 0
+    if current:
+        stage_weight = {"none": 0, "work": 60, "check": 85, "done": 100}
+        current_percent = stage_weight.get(current.status_key, 0)
+
+    return {
+        "object": {
+            "title": data.title,
+            "client": data.client,
+            "address": data.address,
+            "status_label": data.status_label,
+            "status_key": data.status_key,
+            "token": data.token,
+            "engineer": data.engineer,
+            "phone": data.phone,
+            "phone_href": data.phone_href,
+            "chat": data.chat,
+            "chat_label": data.chat_label or "Написать в чат",
+            "company": data.company,
+            # Сам PIN в разметку не попадает никогда — только факт,
+            # что раздел закрыт, и число итераций для WebCrypto.
+            "pin": bool(data.pin_documents),
+            "pin_rounds": PIN_ROUNDS,
+        },
+        "stages": stages,
+        "stage_total": total,
+        "stages_done": sum(1 for s in data.stages if s.status_key == "done"),
+        "current": {
+            "name": current.name if current else "—",
+            "status_label": current.status_label if current else "",
+            "percent": current_percent,
+            "index": (data.stages.index(current) + 1) if current else 0,
+            "total": total,
+        },
+        "progress": data.progress_percent,
+        "defects": defects,
+        "defect_count": len(defects),
+        "open_count": len(open_defects),
+        "closed_count": len(closed_defects),
+        "overdue_count": len(overdue),
+        "visits": visits,
+        "visit_count": len(visits),
+        "documents": documents,
+        "document_count": len(documents),
+        "next_visit": {
+            "date": fmt_date(nxt.date) if nxt else "",
+            "date_label": human_date(nxt.date, with_year=True) if nxt else "",
+            "weekday": WEEKDAYS[nxt.date.weekday()] if nxt else "",
+            "stage": nxt.stage if nxt else "",
+            "summary": nxt.summary if nxt else "",
+            "num": nxt.num if nxt else "",
+            "days_left": (nxt.date - dt.date.today()).days if nxt else None,
+            "is_planned": nxt.is_planned if nxt else False,
+        } if nxt else None,
+        "last_visit": {
+            "date": fmt_date(last.date),
+            "date_label": human_date(last.date, with_year=True),
+            "num": last.num,
+            "summary": last.summary,
+            "stage": last.stage,
+        } if last else None,
+        "activity": build_activity(data),
+        "generated": data.generated_at.strftime("%d.%m.%Y %H:%M"),
+        "generated_year": data.generated_at.year,
+    }
+
+
+def _photo_view(photo, seed: str) -> dict | None:
+    if photo is None:
+        return None
+    if photo.exists and photo.src:
+        return {"src": f"{ASSETS_PREFIX}{photo.src}", "caption": photo.caption,
+                "real": True, "variant": "", "label": ""}
+    return {"src": None, "caption": photo.caption, "real": False,
+            "variant": placeholder_variant(seed),
+            "label": placeholder_label(seed)}

@@ -1,0 +1,434 @@
+"""Приёмочные проверки ТЗ (раздел 9).
+
+Запуск:  python tools/acceptance.py
+
+Проверяет:
+  1. генерация демо-объекта < 5 с;
+  2. вес первой загрузки < 1 МБ (html+css+js+шрифты, без фото);
+  3. отсутствие файлов не ломает страницу (плейсхолдеры на месте);
+  4. смена статуса дефекта в YAML меняется на странице без правки шаблона;
+  5. noindex, отсутствие внешних запросов, токен ≥32;
+  6. работа с реальными фото (проверка копирования и разметки).
+"""
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+WS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, WS)
+PY = sys.executable
+
+DEMO = os.path.join(WS, "объекты", "дом-луговое")
+BUILD = os.path.join(WS, "build")
+
+passed, failed = [], []
+
+
+def check(name, condition, detail=""):
+    if condition:
+        passed.append(name)
+        print(f"  \033[32m✓\033[0m {name}" + (f" \033[90m({detail})\033[0m" if detail else ""))
+    else:
+        failed.append((name, detail))
+        print(f"  \033[31m✖\033[0m {name}" + (f" — {detail}" if detail else ""))
+
+
+def run(args, cwd=WS):
+    return subprocess.run([PY] + args, cwd=cwd, capture_output=True,
+                          text=True, encoding="utf-8", errors="replace")
+
+
+def read_build(token):
+    p = os.path.join(BUILD, token, "index.html")
+    return open(p, encoding="utf-8").read()
+
+
+def drop_build(token):
+    """Удаляет следы тестового объекта из build/ и site/o/."""
+    shutil.rmtree(os.path.join(BUILD, token), ignore_errors=True)
+    shutil.rmtree(os.path.join(WS, "site", "o", token), ignore_errors=True)
+
+
+def retoken(obj_dir, token):
+    """Меняет токен в копии объекта.
+
+    Копия демо-объекта сохраняет исходный токен, а значит генерация писала бы
+    в ту же папку build/<token>, что и настоящий демо-объект. Уборка такого
+    временного прогона удаляла бы живой демо-билд. Даём копии свой токен.
+    """
+    data = os.path.join(obj_dir, "data.yaml")
+    src = open(data, encoding="utf-8").read()
+    m = re.search(r'token:\s*"[^"]+"', src)
+    if m:
+        src = src[:m.start()] + f'token: "{token}"' + src[m.end():]
+        open(data, "w", encoding="utf-8").write(src)
+    return token
+
+
+# ---------------------------------------------------------------------------
+def test_speed():
+    print("\n1. Скорость генерации")
+    times = []
+    for _ in range(3):
+        t0 = time.perf_counter()
+        r = run(["generate.py", "объекты/дом-луговое"])
+        times.append(time.perf_counter() - t0)
+        if r.returncode != 0:
+            check("генерация без ошибок", False, r.stderr[-300:])
+            return None
+    best = min(times)
+    check("генерация < 5 с", best < 5.0, f"лучшее время {best:.2f} с из трёх")
+    m = re.search(r"build/([A-Za-z0-9]{32,})/", r.stdout)
+    return m.group(1) if m else None
+
+
+def test_weight(token):
+    print("\n2. Вес первой загрузки")
+    d = os.path.join(BUILD, token)
+    first = ["index.html", "assets/style.css", "assets/app.js",
+             "assets/fonts/onest-cyrillic.woff2", "assets/fonts/onest-latin.woff2"]
+    total = 0
+    for rel in first:
+        p = os.path.join(d, *rel.split("/"))
+        if os.path.isfile(p):
+            total += os.path.getsize(p)
+        else:
+            check(f"файл первой загрузки на месте: {rel}", False)
+    check("первая загрузка < 1 МБ", total < 1024 * 1024,
+          f"{total / 1024:.0f} КБ")
+    # gzip-оценка: реальный хостинг почти всегда отдаёт сжатое
+    import gzip
+    gz = 0
+    for rel in first[:3]:
+        p = os.path.join(d, *rel.split("/"))
+        gz += len(gzip.compress(open(p, "rb").read(), 9))
+    gz += sum(os.path.getsize(os.path.join(d, "assets", "fonts", f))
+              for f in ("onest-cyrillic.woff2", "onest-latin.woff2"))
+    check("с gzip < 1 МБ", gz < 1024 * 1024, f"{gz / 1024:.0f} КБ сжатыми")
+
+
+def test_no_external(token):
+    print("\n3. Приватность и отсутствие внешних запросов")
+    html = read_build(token)
+    check("noindex присутствует", 'name="robots"' in html and "noindex" in html)
+    check("nofollow/noarchive", "noarchive" in html)
+    ext = re.findall(r'(?:src|href)="(https?://[^"]+)"', html)
+    ext = [u for u in ext if "t.me" not in u]
+    check("нет внешних ресурсов", not ext, str(ext[:3]))
+    check("нет внешних CSS/шрифтов", "fonts.googleapis" not in html
+          and "fonts.gstatic" not in html)
+    check("нет трекеров", not re.search(r"google-analytics|gtag|metrika|facebook|hotjar",
+                                        html, re.I))
+
+
+def test_token(token):
+    print("\n4. Безопасность ссылки")
+    check("токен ≥ 32 символов", len(token) >= 32, f"{len(token)} символов")
+    check("токен только латиница+цифры", bool(re.fullmatch(r"[A-Za-z0-9]+", token)))
+    check("папка публикации = токен", os.path.isdir(os.path.join(BUILD, token)))
+
+
+def test_missing_files(token):
+    print("\n5. Отсутствие файлов не ломает страницу")
+    html = read_build(token)
+    check("плейсхолдеры «место для фото» есть", "место для фото" in html)
+    check("нет битых <img> на отсутствующие файлы",
+          not re.search(r'<img[^>]+src="[^"]*\.jpg"', html))
+    check("документы без файла → «Файл готовится»", "Файл готовится" in html)
+    check("страница валидно закрыта", html.rstrip().endswith("</html>"))
+    opens = len(re.findall(r"<div\b", html))
+    closes = len(re.findall(r"</div>", html))
+    check("баланс <div>", opens == closes, f"{opens} открыто / {closes} закрыто")
+    so = len(re.findall(r"<section\b", html))
+    sc = len(re.findall(r"</section>", html))
+    check("баланс <section>", so == sc, f"{so}/{sc}")
+
+
+def test_status_change():
+    print("\n6. Смена статуса дефекта в YAML меняет страницу")
+    tmpdir = tempfile.mkdtemp(prefix="tdz-")
+    obj = os.path.join(tmpdir, "тест-объект")
+    shutil.copytree(DEMO, obj)
+    test_token = retoken(obj, "TestStatusChange" + "Aa1Bb2Cc3Dd4Ee5Ff6Gg7Hh")
+    data = os.path.join(obj, "data.yaml")
+    src = open(data, encoding="utf-8").read()
+
+    # D-09: «у бригады» -> «принято»
+    edited = src.replace(
+        '  - id: "D-09"\n    status: "у бригады"',
+        '  - id: "D-09"\n    status: "принято"')
+    # у нового статуса должен быть журнал до «Принято»
+    edited = edited.replace(
+        '      - {date: "05.12.2026", status: "Передано бригаде"}\n\n  - id: "D-08"',
+        '      - {date: "05.12.2026", status: "Передано бригаде"}\n'
+        '      - {date: "24.12.2026", status: "Устранено"}\n'
+        '      - {date: "28.12.2026", status: "Принято"}\n\n  - id: "D-08"')
+    assert edited != src, "не удалось изменить статус в тесте"
+    open(data, "w", encoding="utf-8").write(edited)
+
+    r = run(["generate.py", obj])
+    if r.returncode != 0:
+        check("перегенерация после смены статуса", False, r.stderr[-400:])
+        shutil.rmtree(tmpdir, ignore_errors=True)
+        return
+
+    m = re.search(r"build/([A-Za-z0-9]{32,})/", r.stdout)
+    token2 = m.group(1)
+    assert token2 == test_token, f"копия ушла в чужую папку: {token2}"
+    html = read_build(token2)
+    card = re.search(r'data-status="принято".*?defect__id">D-09', html, re.S)
+    check("D-09 отображается как принят", card is not None)
+    check("счётчик открытых уменьшился", "Открытые\n" not in html)
+    # открытых теперь 0 -> плитка без алерта
+    check("нет плитки-алерта при 0 открытых", 'tile--alert' not in html)
+    drop_build(token2)
+    shutil.rmtree(tmpdir, ignore_errors=True)
+
+
+def test_real_photos():
+    print("\n7. Реальные фотографии")
+    tmpdir = tempfile.mkdtemp(prefix="tdz-img-")
+    obj = os.path.join(tmpdir, "фото-объект")
+    shutil.copytree(DEMO, obj)
+    photo_token = retoken(obj, "TestRealPhotos" + "Zz9Yy8Xx7Ww6Vv5Uu4Tt3Ss")
+    assets = os.path.join(obj, "assets")
+    os.makedirs(assets, exist_ok=True)
+    # подкладываем настоящий JPEG вместо первого фото выезда
+    try:
+        from PIL import Image
+        img = Image.new("RGB", (640, 480), (120, 132, 120))
+        img.save(os.path.join(assets, "visit16_1.jpg"), "JPEG", quality=70)
+        has_pil = True
+    except ImportError:
+        has_pil = False
+
+    if has_pil:
+        r = run(["generate.py", obj])
+        m = re.search(r"build/([A-Za-z0-9]{32,})/", r.stdout)
+        token3 = m.group(1)
+        assert token3 == photo_token, f"копия ушла в чужую папку: {token3}"
+        html = read_build(token3)
+        check("реальное фото попало в <img>",
+              re.search(r'<img class="ph__img" src="assets/visit16_1\.jpg"', html) is not None)
+        check("фото скопировано в build",
+              os.path.isfile(os.path.join(BUILD, token3, "assets", "visit16_1.jpg")))
+        check("lazy loading включён",
+              'loading="lazy"' in html and 'decoding="async"' in html)
+        drop_build(token3)
+    shutil.rmtree(tmpdir, ignore_errors=True)
+
+
+def test_errors():
+    print("\n8. Понятные ошибки вместо traceback")
+    tmpdir = tempfile.mkdtemp(prefix="tdz-err-")
+    obj = os.path.join(tmpdir, "битый")
+    os.makedirs(obj)
+    data = os.path.join(obj, "data.yaml")
+
+    # битый YAML
+    open(data, "w", encoding="utf-8").write(
+        'object:\n  title: "Дом\n  client: без кавычки\n')
+    r = run(["generate.py", obj])
+    check("битый YAML: без traceback", "Traceback" not in (r.stderr + r.stdout))
+    check("битый YAML: указана строка", "строка" in r.stderr)
+
+    # незаполненное обязательное поле
+    open(data, "w", encoding="utf-8").write(
+        'object:\n  title: "Дом"\n  client: ""\n  status: "В работе"\n'
+        '  token: "' + "a" * 40 + '"\nstages:\n  - name: "Фундамент"\n'
+        '    status: "принят"\n    planned: "01.06.2025"\n    done: "20.07.2025"\n')
+    r = run(["generate.py", obj])
+    check("пустой client: понятное сообщение", "client" in r.stderr
+          and "Traceback" not in r.stderr)
+
+    # неверная дата
+    open(data, "w", encoding="utf-8").write(
+        'object:\n  title: "Дом"\n  client: "Иван"\n  status: "В работе"\n'
+        '  token: "' + "a" * 40 + '"\nstages:\n  - name: "Фундамент"\n'
+        '    status: "принят"\n    planned: "32.13.2025"\n    done: "20.07.2025"\n')
+    r = run(["generate.py", obj])
+    check("неверная дата: понятное сообщение", "не существует" in r.stderr
+          or "записана неверно" in r.stderr)
+
+    # дубликат id дефекта
+    open(data, "w", encoding="utf-8").write(
+        'object:\n  title: "Дом"\n  client: "Иван"\n  status: "В работе"\n'
+        '  token: "' + "a" * 40 + '"\n'
+        'stages:\n  - name: "Фундамент"\n    status: "не начат"\n    planned: "01.06.2025"\n'
+        'defects:\n'
+        '  - {id: "D-01", status: "найдено", found_date: "01.06.2025", place: "1", description: "1"}\n'
+        '  - {id: "D-01", status: "найдено", found_date: "02.06.2025", place: "2", description: "2"}\n')
+    r = run(["generate.py", obj])
+    check("дубликат D-01: понятное сообщение", "уже используется" in r.stderr)
+
+    # короткий токен
+    open(data, "w", encoding="utf-8").write(
+        'object:\n  title: "Дом"\n  client: "Иван"\n  status: "В работе"\n'
+        '  token: "short"\n'
+        'stages:\n  - name: "Фундамент"\n    status: "не начат"\n    planned: "01.06.2025"\n')
+    r = run(["generate.py", obj])
+    check("короткий токен отклонён", "32" in r.stderr)
+
+    shutil.rmtree(tmpdir, ignore_errors=True)
+
+
+def test_noindex_headers(token):
+    print("\n9. Файлы для хостинга")
+    d = os.path.join(BUILD, token)
+    ht = os.path.join(d, ".htaccess")
+    check("есть .htaccess с noindex",
+          os.path.isfile(ht) and "noindex" in open(ht, encoding="utf-8").read())
+    check("в .htaccess запрещён листинг каталогов",
+          os.path.isfile(ht) and "Options -Indexes" in open(ht, encoding="utf-8").read())
+    rb = os.path.join(d, "robots.txt")
+    check("есть robots.txt с Disallow",
+          os.path.isfile(rb) and "Disallow: /" in open(rb, encoding="utf-8").read())
+    hd = os.path.join(d, "_headers")
+    check("есть _headers для Netlify/Cloudflare",
+          os.path.isfile(hd) and "X-Robots-Tag" in open(hd, encoding="utf-8").read())
+
+
+def test_assets_resolve(token):
+    """Каждая локальная ссылка разметки должна вести на существующий файл.
+
+    Раньше тест проверял только фото выезда и ожидал голое имя файла, хотя
+    файлы лежат в assets/. Это закрепляло битые ссылки: в браузере они давали
+    404, а гейт оставался зелёным. Теперь проверяем все src/href, кроме
+    внешних, якорей и ссылок, скрытых за PIN-гейтом (z/)."""
+    print("\n10. Ссылки на файлы в собранной странице")
+    html = read_build(token)
+    d = os.path.join(BUILD, token)
+    missing, checked = [], 0
+    for m in re.finditer(r'(?:src|href)="([^"#][^"]*)"', html):
+        u = m.group(1)
+        if u.startswith(("http", "mailto:", "tel:", "data:", "#", "z/")):
+            continue
+        # "./" — ссылка на саму папку (canonical); это не файл
+        if u in ("./", ".", "/") or u.endswith("/"):
+            continue
+        target = os.path.join(d, u.split("?")[0].replace("/", os.sep))
+        checked += 1
+        if not os.path.isfile(target):
+            missing.append(u)
+    check("все локальные ссылки ведут на файлы",
+          not missing, f"проверено {checked}, битых {len(missing)}: {missing[:3]}")
+    check("фото выездов ссылаются на assets/ (а не на голое имя)",
+          re.search(r'src="assets/[^"]+"', html) is not None)
+
+
+def test_pin_gate():
+    """PIN: файлы документов закрыты, PIN отсутствует в разметке."""
+    print("\n11. PIN-защита документов")
+    tmpdir = tempfile.mkdtemp(prefix="tdz-pin-")
+    obj = os.path.join(tmpdir, "pin-объект")
+    os.makedirs(os.path.join(obj, "assets"), exist_ok=True)
+    open(os.path.join(obj, "assets", "dogovor.pdf"), "wb").write(b"%PDF-1.4 test")
+    pin_token = "TestPinGateQq1Ww2Ee3Rr4Tt5Yy6Uu7Ii"
+    open(os.path.join(obj, "data.yaml"), "w", encoding="utf-8").write(
+        'object:\n'
+        '  title: "Дом с PIN"\n'
+        '  client: "Тест"\n'
+        '  status: "В работе"\n'
+        f'  token: "{pin_token}"\n'
+        '  pin: "4821"\n'
+        '  contacts:\n'
+        '    engineer: "Инженер"\n'
+        '    phone: "+7-900-000-00-00"\n'
+        '    chat: "https://t.me/test"\n'
+        'stages:\n'
+        '  - name: "Фундамент"\n'
+        '    status: "принят"\n'
+        '    planned: "01.06.2025"\n'
+        '    done: "20.07.2025"\n'
+        'documents:\n'
+        '  - title: "Договор"\n'
+        '    type: "договор"\n'
+        '    date: "10.06.2025"\n'
+        '    file: "dogovor.pdf"\n')
+
+    r = run(["generate.py", obj])
+    token_m = re.search(r"build/([A-Za-z0-9]{32,})/", r.stdout)
+    if not token_m:
+        check("PIN-объект собрался", False, r.stderr[-300:])
+        shutil.rmtree(tmpdir, ignore_errors=True)
+        return
+    tok = token_m.group(1)
+    html = read_build(tok)
+    d = os.path.join(BUILD, tok)
+
+    from pin import pin_slug
+    slug = pin_slug("4821", tok)
+    priv = os.path.join(d, "z", slug)
+
+    check("PIN не попал в HTML", "4821" not in html)
+    check("разметка знает, что раздел закрыт",
+          'data-token="' in html and 'data-rounds="' in html)
+    check("маячок p.png лежит в закрытой папке",
+          os.path.isfile(os.path.join(priv, "p.png")))
+    check("документ лежит в закрытой папке, а не в assets/",
+          os.path.isfile(os.path.join(priv, "docs", "dogovor.pdf"))
+          and not os.path.isfile(os.path.join(d, "assets", "dogovor.pdf")))
+    check("в разметке нет прямой ссылки на документ",
+          'href="assets/dogovor.pdf"' not in html
+          and "data-doc-link" in html)
+    check("чужая папка z/<другой хеш> не создана",
+          not os.path.isdir(os.path.join(d, "z", pin_slug("0000", tok))))
+
+    drop_build(tok)
+    shutil.rmtree(tmpdir, ignore_errors=True)
+
+
+def test_publication(token):
+    """Публикация в site/o/<токен>/ (ТЗ §2)."""
+    print("\n12. Публикация /o/<токен>/")
+    site_o = os.path.join(WS, "site", "o", token)
+    check("папка публикации site/o/<токен>/ создана",
+          os.path.isfile(os.path.join(site_o, "index.html")))
+    check("в публикации есть assets/",
+          os.path.isdir(os.path.join(site_o, "assets")))
+    check("в публикации есть .htaccess и robots.txt",
+          os.path.isfile(os.path.join(site_o, ".htaccess"))
+          and os.path.isfile(os.path.join(site_o, "robots.txt")))
+    check("index.html в публикации совпадает с build/",
+          open(os.path.join(site_o, "index.html"), encoding="utf-8").read()
+          == read_build(token))
+
+
+def main():
+    print("Приёмочные проверки — Личный кабинет объекта")
+    token = test_speed()
+    if not token:
+        print("\nГенерация не прошла, остальные проверки пропущены.")
+        return 1
+    test_weight(token)
+    test_no_external(token)
+    test_token(token)
+    test_missing_files(token)
+    test_status_change()
+    test_real_photos()
+    test_errors()
+    test_noindex_headers(token)
+    test_assets_resolve(token)
+    test_pin_gate()
+    test_publication(token)
+
+    total = len(passed) + len(failed)
+    print(f"\n{'=' * 56}")
+    print(f"Пройдено: {len(passed)} из {total}")
+    if failed:
+        print("\nНе прошли:")
+        for name, detail in failed:
+            print(f"  ✖ {name}" + (f" — {detail}" if detail else ""))
+        return 1
+    print("\033[32mВсе проверки пройдены.\033[0m")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
