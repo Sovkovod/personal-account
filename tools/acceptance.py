@@ -50,9 +50,9 @@ def read_build(token):
 
 
 def drop_build(token):
-    """Удаляет следы тестового объекта из build/ и site/o/."""
+    """Удаляет следы тестового объекта из build/ и docs/o/."""
     shutil.rmtree(os.path.join(BUILD, token), ignore_errors=True)
-    shutil.rmtree(os.path.join(WS, "site", "o", token), ignore_errors=True)
+    shutil.rmtree(os.path.join(WS, "docs", "o", token), ignore_errors=True)
 
 
 def retoken(obj_dir, token):
@@ -385,10 +385,10 @@ def test_pin_gate():
 
 
 def test_publication(token):
-    """Публикация в site/o/<токен>/ (ТЗ §2)."""
+    """Публикация в docs/o/<токен>/ (ТЗ §2)."""
     print("\n12. Публикация /o/<токен>/")
-    site_o = os.path.join(WS, "site", "o", token)
-    check("папка публикации site/o/<токен>/ создана",
+    site_o = os.path.join(WS, "docs", "o", token)
+    check("папка публикации docs/o/<токен>/ создана",
           os.path.isfile(os.path.join(site_o, "index.html")))
     check("в публикации есть assets/",
           os.path.isdir(os.path.join(site_o, "assets")))

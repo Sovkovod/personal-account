@@ -30,9 +30,14 @@ OBJECTS_DIR = ROOT / "объекты"
 BUILD_DIR = ROOT / "build"
 ASSETS_DIRNAME = "assets"
 
-# Дерево публикации: site/o/<токен>/ — ровно так папка ляжет на хостинг,
+# Дерево публикации: docs/o/<токен>/ — ровно так папка ляжет на хостинг,
 # и адрес клиента получится https://домен/o/<токен>/
-SITE_DIR = ROOT / "site"
+#
+# Папка называется docs/, а не site/: GitHub Pages при публикации из ветки
+# умеет отдавать только корень репозитория или папку /docs. Произвольное
+# имя (например, site/) в настройках выбрать нельзя, поэтому публикуем
+# из docs/ — так репозиторий и настройки Pages совпадают.
+DOCS_DIR = ROOT / "docs"
 PUBLIC_PREFIX = "o"
 
 # Позволяет держать зависимости в .vendor внутри проекта
@@ -118,6 +123,51 @@ HOST_HEADERS = """\
   X-Content-Type-Options: nosniff
   X-Frame-Options: SAMEORIGIN
   Referrer-Policy: no-referrer
+"""
+
+# Корневая страница сайта. GitHub Pages в настройках показывает адрес корня
+# (https://<логин>.github.io/<репозиторий>/) и без index.html отдаёт 404.
+# Здесь — нейтральная заглушка без данных объектов: сам личный кабинет
+# открывается по персональной ссылке /o/<токен>/.
+ROOT_INDEX_HTML = """\
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow, noarchive, nosnippet">
+<title>Технадзор — личный кабинет объекта</title>
+<style>
+  :root { color-scheme: only light; }
+  body {
+    margin: 0; min-height: 100vh; display: grid; place-items: center;
+    background: #F1F0EE; color: #1A1A1A; padding: 24px;
+    font: 16px/1.6 "Onest", "Inter", system-ui, -apple-system,
+      "Segoe UI", sans-serif;
+  }
+  .box { max-width: 40rem; }
+  .label {
+    margin: 0 0 12px; font-size: 12px; font-weight: 500;
+    letter-spacing: .09em; text-transform: uppercase; color: #63635E;
+  }
+  h1 {
+    margin: 0; font-size: clamp(26px, 4vw, 40px); font-weight: 500;
+    line-height: 1.1; letter-spacing: -.03em;
+  }
+  p { margin: 16px 0 0; color: #63635E; }
+  code { font: inherit; background: #EAE7E1; padding: 2px 6px; border-radius: 6px; }
+</style>
+</head>
+<body>
+  <main class="box">
+    <p class="label">Технадзор</p>
+    <h1>Личный кабинет объекта</h1>
+    <p>Страница объекта открывается по персональной ссылке вида
+       <code>/o/&lt;токен&gt;/</code>. Ссылку выдаёт инженер технадзора.</p>
+    <p>Раздел закрыт от поисковых систем.</p>
+  </main>
+</body>
+</html>
 """
 
 
@@ -276,7 +326,7 @@ def build_one(obj_dir: Path, *, quiet: bool = False) -> Path:
         if not doc.exists and doc.file is None:
             missing += 1
 
-    # Дерево публикации: site/o/<токен>/ — копия готовой папки.
+    # Дерево публикации: docs/o/<токен>/ — копия готовой папки.
     public_dir = publish_copy(out_dir, data.token)
 
     elapsed = time.perf_counter() - started
@@ -286,7 +336,7 @@ def build_one(obj_dir: Path, *, quiet: bool = False) -> Path:
         print(f"  {ok('✓')} {bold(data.title)}")
         print(f"    {dim('→')} build/{data.token}/index.html "
               f"{dim('·')} {size / 1024:.0f} КБ {dim('·')} {elapsed:.2f} с")
-        print(f"    {dim('→')} site/{PUBLIC_PREFIX}/{data.token}/ "
+        print(f"    {dim('→')} docs/{PUBLIC_PREFIX}/{data.token}/ "
               f"{dim('← заливать на хостинг как есть')}")
         if copied:
             print(f"    {dim('→')} скопировано файлов: {copied}")
@@ -299,13 +349,13 @@ def build_one(obj_dir: Path, *, quiet: bool = False) -> Path:
 
 # --- Публикация -----------------------------------------------------------
 def publish_copy(build_dir: Path, token: str) -> Path:
-    """Собирает site/o/<токен>/ — дерево, которое заливается на хостинг.
+    """Собирает docs/o/<токен>/ — дерево, которое заливается на хостинг.
 
     Клиент получает адрес https://домен/o/<токен>/, а оператору достаточно
-    залить папку site/ целиком. Копия нужна, чтобы сборку можно было
+    залить папку docs/ целиком. Копия нужна, чтобы сборку можно было
     сколько угодно раз перегенерировать, не трогая опубликованное.
     """
-    target = SITE_DIR / PUBLIC_PREFIX / token
+    target = DOCS_DIR / PUBLIC_PREFIX / token
     if target.exists():
         shutil.rmtree(target, ignore_errors=True)
     target.mkdir(parents=True)
@@ -318,9 +368,11 @@ def publish_copy(build_dir: Path, token: str) -> Path:
 
     # Корневые заголовки сайта: клиентская папка уже закрыта от индексации
     # своими файлами, но хостинг отдаёт и корень.
-    (SITE_DIR / ".htaccess").write_text(HOST_HTACCESS, encoding="utf-8")
-    (SITE_DIR / "robots.txt").write_text(HOST_ROBOTS, encoding="utf-8")
-    (SITE_DIR / "_headers").write_text(HOST_HEADERS, encoding="utf-8")
+    (DOCS_DIR / ".htaccess").write_text(HOST_HTACCESS, encoding="utf-8")
+    (DOCS_DIR / "robots.txt").write_text(HOST_ROBOTS, encoding="utf-8")
+    (DOCS_DIR / "_headers").write_text(HOST_HEADERS, encoding="utf-8")
+    # Без него GitHub Pages отдаёт 404 на корневом адресе из настроек.
+    (DOCS_DIR / "index.html").write_text(ROOT_INDEX_HTML, encoding="utf-8")
     return target
 
 
@@ -426,7 +478,7 @@ def main(argv: list[str] | None = None) -> int:
     if failed:
         print(err(f"С ошибками: {len(failed)} из {len(targets)}\n"))
         return 2
-    print(ok("Готово.") + dim("  На хостинг заливайте папку site/ целиком.\n"))
+    print(ok("Готово.") + dim("  На хостинг заливайте папку docs/ целиком.\n"))
     return 0
 
 

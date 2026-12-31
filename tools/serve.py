@@ -19,7 +19,7 @@ from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 WS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SITE = os.path.join(WS, "site")
+SITE = os.path.join(WS, "docs")
 PUBLIC_PREFIX = "o"
 PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8791
 
@@ -34,7 +34,7 @@ def _safe_console() -> None:
 
 
 class Handler(SimpleHTTPRequestHandler):
-    """Отдаёт site/ (там лежит o/<токен>/) и не даёт браузеру кэшировать."""
+    """Отдаёт docs/ (там лежит o/<токен>/) и не даёт браузеру кэшировать."""
 
     def end_headers(self):
         self.send_header("Cache-Control", "no-store, must-revalidate")
@@ -69,7 +69,7 @@ def find_token() -> str:
 def main() -> int:
     _safe_console()
     if not os.path.isdir(SITE):
-        print("Папка site/ не найдена — сначала запустите: python generate.py")
+        print("Папка docs/ не найдена — сначала запустите: python generate.py")
         return 1
 
     token = find_token()
@@ -83,7 +83,7 @@ def main() -> int:
         print(f"  Страница объекта:  http://127.0.0.1:{PORT}/{PUBLIC_PREFIX}/{token}/")
     else:
         print("  [!] Объекты не собраны. Запустите: python generate.py")
-    print(f"  Вся папка site/:   http://127.0.0.1:{PORT}/")
+    print(f"  Вся папка docs/:   http://127.0.0.1:{PORT}/")
     print()
     print("  Остановить: Ctrl+C")
     print()
