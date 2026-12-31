@@ -217,13 +217,13 @@ defects:
 
   - id: "D-06"
     status: "принято"
-    found_date: "19.11.2026"
-    stage: "Коробка"
-    place: "Гидроизоляция под первым рядом кладки"
-    description: "Разрыв гидроизоляционного рулона на участке 0,8 м у северо-западного угла. Полоса заменена с нахлёстом 150 мм."
+    found_date: "19.10.2026"
+    stage: "Фундамент"
+    place: "Оголение арматуры"
+    description: "Оголение арматуры из бетона на 5-10мм"
     norm: "СП 71.13330.2017, п. 7.2.9 — нахлёст рулонной гидроизоляции не менее 100 мм"
     deadline: "26.11.2026"
-    photo_before: "photos/defect06_before.jpg"
+    photo_before: "photos/IMG_4536.jpg"
     photo_after: ""
     history:
       - {date: "19.11.2026", status: "Найдено"}
@@ -239,7 +239,7 @@ defects:
     description: "Раковины в бетоне до 20 мм после распалубки. Зачеканены ремонтным составом, проверены на прочность."
     norm: "СП 63.13330.2018, п. 5.1.10 — поверхностные дефекты бетона не допускаются"
     deadline: "10.07.2026"
-    photo_before: "photos/defect05_before.jpg"
+    photo_before: "photos/IMG_4493.jpg"
     photo_after: ""
     history:
       - {date: "26.06.2026", status: "Найдено"}
