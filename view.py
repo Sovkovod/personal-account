@@ -131,13 +131,40 @@ PHOTO_PRESETS = (
     ("site", "Участок · общий вид"),
 )
 
+# По этим словам заглушка понимает, что за снимок тут появится. Раньше
+# вид выбирался только хешем, и на месте фото фундамента могло стоять
+# «Кровля · скат» — подпись врала о содержимом.
+PRESET_KEYWORDS = (
+    (("фундамент", "плит", "армир", "бетон", "ростверк", "стяжк"), "slab"),
+    (("кровл", "крыш", "скат", "стропил", "мансард", "водосток"), "roof"),
+    (("кладк", "стен", "коробк", "кирпич", "газобетон", "перегородк"), "wall"),
+    (("каркас", "узел", "перекрыт", "балк", "колонн", "монолит"), "frame"),
+    (("участок", "фасад", "территор", "общий", "благоустрой"), "site"),
+)
+
+_PRESET_BY_KEY = {key: (key, label) for key, label in PHOTO_PRESETS}
+
+
+def _preset(seed: str, context: str = "") -> tuple[str, str]:
+    """Вид и подпись заглушки: по смыслу текста, иначе — по хешу.
+
+    Контекст — то, что оператор уже написал рядом: этап, место дефекта,
+    название альбома. Если совпадений нет, работает прежний хеш, поэтому
+    вид заглушки остаётся стабильным для одного и того же места.
+    """
+    low = context.lower()
+    for words, key in PRESET_KEYWORDS:
+        if any(w in low for w in words):
+            return _PRESET_BY_KEY[key]
+    return PHOTO_PRESETS[sum(seed.encode("utf-8")) % len(PHOTO_PRESETS)]
+
 
 def placeholder_variant(seed: str) -> str:
-    return PHOTO_PRESETS[sum(seed.encode("utf-8")) % len(PHOTO_PRESETS)][0]
+    return _preset(seed)[0]
 
 
 def placeholder_label(seed: str) -> str:
-    return PHOTO_PRESETS[sum(seed.encode("utf-8")) % len(PHOTO_PRESETS)][1]
+    return _preset(seed)[1]
 
 
 # --------------------------------------------------------------------------
@@ -192,8 +219,14 @@ def build_view(data: ObjectData) -> dict:
             "deadline": fmt_date(d.deadline),
             "deadline_label": human_date(d.deadline, with_year=False),
             "steps": step_states,
-            "before": _photo_view(d.photo_before, d.id + "-b"),
-            "after": _photo_view(d.photo_after, d.id + "-a"),
+            "before": _photo_view(
+                d.photo_before, d.id + "-b",
+                f"Дефект {d.id} при обнаружении",
+                f"{d.stage} {d.place} {d.description}"),
+            "after": _photo_view(
+                d.photo_after, d.id + "-a",
+                f"Дефект {d.id} после устранения",
+                f"{d.stage} {d.place} {d.description}"),
             "history": [
                 {"date": fmt_date(ev.date), "label": ev.status_label}
                 for ev in sorted(d.history, key=lambda e: e.date)
@@ -202,7 +235,15 @@ def build_view(data: ObjectData) -> dict:
 
     visits = []
     for v in data.done_visits:
-        photos = [_photo_view(p, f"v{v.num}-{i}") for i, p in enumerate(v.photos)]
+        # Подпись по умолчанию называет выезд и дату: на странице рядом
+        # стоят снимки разных выездов, и «Фото выезда» без номера не
+        # говорит, к какому из них относится снимок.
+        base = f"Фото выезда №{v.num}, {human_date(v.date, with_year=True)}"
+        photos = [
+            _photo_view(p, f"v{v.num}-{i}", f"{base} — снимок {i + 1}",
+                        f"{v.stage} {v.summary}")
+            for i, p in enumerate(v.photos)
+        ]
         visits.append({
             "num": v.num,
             "num_label": f"№{v.num}",
@@ -220,7 +261,14 @@ def build_view(data: ObjectData) -> dict:
     # «03.12.2026» оказалось бы больше «26.11.2026».
     albums = []
     for i, a in enumerate(data.photo_albums):
-        photos = [_photo_view(p, f"a{i}-{j}") for j, p in enumerate(a.photos)]
+        # Подпись по умолчанию называет альбом: подборок несколько, и
+        # «Фото объекта» не подсказывает, к какой из них снимок относится.
+        base = a.title or "Фотоальбом"
+        photos = [
+            _photo_view(p, f"a{i}-{j}", f"{base} — снимок {j + 1}",
+                        f"{a.stage} {a.note} {base}")
+            for j, p in enumerate(a.photos)
+        ]
         albums.append({
             "_date": a.date or dt.date.min,
             "title": a.title,
@@ -350,12 +398,21 @@ def build_view(data: ObjectData) -> dict:
     }
 
 
-def _photo_view(photo, seed: str) -> dict | None:
+def _photo_view(photo, seed: str, fallback: str = "",
+                context: str = "") -> dict | None:
+    """Готовит одно фото для шаблона.
+
+    fallback — осмысленный текст на случай, когда оператор подпись не
+    написал: у каждого места на странице он свой («Фото выезда №4,
+    29.11.2026» вместо безликого «Фото объекта»). context помогает
+    заглушке выбрать подходящую штриховку и уточняющую строку.
+    """
     if photo is None:
         return None
+    caption = photo.caption or fallback
     if photo.exists and photo.src:
-        return {"src": f"{ASSETS_PREFIX}{photo.src}", "caption": photo.caption,
+        return {"src": f"{ASSETS_PREFIX}{photo.src}", "caption": caption,
                 "real": True, "variant": "", "label": ""}
-    return {"src": None, "caption": photo.caption, "real": False,
-            "variant": placeholder_variant(seed),
-            "label": placeholder_label(seed)}
+    variant, label = _preset(seed, f"{context} {caption}")
+    return {"src": None, "caption": caption, "real": False,
+            "variant": variant, "label": label}

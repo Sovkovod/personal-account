@@ -394,20 +394,38 @@ def _resolve_asset(assets_dir, filename: str | None) -> tuple[str | None, bool]:
     return clean, os.path.isfile(path)
 
 
-def _parse_photos(photos_raw, assets_dir, base: tuple, prefix: str,
-                  issues: list[Issue], default_caption: str) -> list[Photo]:
-    """Разбирает список фото: запись вида «файл + подпись».
-
-    Допустимы обе формы — строка с именем файла и словарь:
+def _parse_photo(ph, assets_dir, base: tuple, prefix: str,
+                 issues: list[Issue]) -> Photo | None:
+    """Одна фотография: строка с именем файла или словарь «файл + подпись».
 
         photos:
           - photos/armirovanie.jpg            # подпись необязательна
-          - file: photos/plitа.jpg
+          - file: photos/plita.jpg
             caption: "Плита, армирование"
+
+    Подпись остаётся пустой, если оператор её не написал: осмысленный
+    текст для такого снимка подставляет view.py — он один знает, в каком
+    блоке фотография стоит (выезд, дефект, альбом).
 
     Отсутствие файла — не ошибка: на странице появится плейсхолдер
     «место для фото», и сборка не сломается.
     """
+    if isinstance(ph, str):
+        ph = {"file": ph}
+    if not isinstance(ph, dict):
+        issues.append(Issue(None, f"{prefix}: ожидается файл и подпись"))
+        return None
+    fname = _text(ph, "file", None, f"{prefix}.file", issues)
+    caption = _text(ph, "caption", None, f"{prefix}.caption",
+                    issues, required=False)
+    rel, exists = _resolve_asset(assets_dir, fname)
+    return Photo(src=rel if exists else None, caption=caption or "",
+                 exists=exists, rel=rel)
+
+
+def _parse_photos(photos_raw, assets_dir, base: tuple, prefix: str,
+                  issues: list[Issue]) -> list[Photo]:
+    """Разбирает список фотографий одного блока."""
     photos: list[Photo] = []
     if not isinstance(photos_raw, list):
         issues.append(Issue(
@@ -416,20 +434,10 @@ def _parse_photos(photos_raw, assets_dir, base: tuple, prefix: str,
         return photos
 
     for j, ph in enumerate(photos_raw):
-        pbase = base + ("photos", str(j))
-        if isinstance(ph, str):
-            ph = {"file": ph}
-        if not isinstance(ph, dict):
-            issues.append(Issue(None,
-                                f"{prefix}.photos[{j + 1}]: ожидается файл и подпись"))
-            continue
-        fname = _text(ph, "file", None, f"{prefix}.photos[{j + 1}].file", issues)
-        caption = _text(ph, "caption", None, f"{prefix}.photos[{j + 1}].caption",
-                        issues, required=False)
-        rel, exists = _resolve_asset(assets_dir, fname)
-        photos.append(Photo(src=rel if exists else None,
-                            caption=caption or default_caption, exists=exists,
-                            rel=rel))
+        photo = _parse_photo(ph, assets_dir, base + ("photos", str(j)),
+                             f"{prefix}.photos[{j + 1}]", issues)
+        if photo is not None:
+            photos.append(photo)
     return photos
 
 
@@ -648,7 +656,7 @@ def load_object(data_path, assets_dir, source_label: str | None = None,
                         f"{prefix}.summary", issues, required=False)
 
         photos = _parse_photos(item.get("photos") or [], assets_dir, base,
-                               prefix, issues, "Фото выезда")
+                               prefix, issues)
 
         if date is None:
             continue
@@ -684,7 +692,7 @@ def load_object(data_path, assets_dir, source_label: str | None = None,
         album_note = _text(item, "note", ln(*base, "note"),
                            f"{prefix}.note", issues, required=False)
         album_photos = _parse_photos(item.get("photos") or [], assets_dir, base,
-                                     prefix, issues, "Фото объекта")
+                                     prefix, issues)
         if not album_photos:
             issues.append(Issue(
                 ln(*base, "photos"),
@@ -751,16 +759,19 @@ def load_object(data_path, assets_dir, source_label: str | None = None,
         stage_name = _text(item, "stage", ln(*base, "stage"),
                            f"{prefix}.stage", issues, required=False)
 
-        pb_rel, pb_ok = _resolve_asset(assets_dir, item.get("photo_before"))
-        pa_rel, pa_ok = _resolve_asset(assets_dir, item.get("photo_after"))
-        photo_before = Photo(src=pb_rel if pb_ok else None,
-                             caption="Фото при обнаружении", exists=pb_ok,
-                             rel=pb_rel) \
-            if item.get("photo_before") else None
-        photo_after = Photo(src=pa_rel if pa_ok else None,
-                            caption="После устранения", exists=pa_ok,
-                            rel=pa_rel) \
-            if item.get("photo_after") else None
+        # У дефекта ровно два слота, и подпись к каждому тоже настраивается:
+        # photo_before: "photos/d09.jpg"
+        # photo_before:
+        #   file: "photos/d09.jpg"
+        #   caption: "Отклонение стены от вертикали"
+        raw_before = item.get("photo_before")
+        raw_after = item.get("photo_after")
+        photo_before = _parse_photo(raw_before, assets_dir, base,
+                                    f"{prefix}.photo_before", issues) \
+            if raw_before else None
+        photo_after = _parse_photo(raw_after, assets_dir, base,
+                                   f"{prefix}.photo_after", issues) \
+            if raw_after else None
 
         history: list[DefectEvent] = []
         hist_raw = item.get("history") or []
