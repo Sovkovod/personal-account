@@ -1,0 +1,91 @@
+{#- Дом на текущем этапе стройки.
+
+    Один крупный рисунок вместо полосы значков: дом показан ровно настолько,
+    насколько он построен. Части рисуются накопительно — к кровле уже стоят
+    фундамент и стены, к отделке добавляются окна и дверь, к приёмке — дорожка.
+
+    Что построено, красит общий класс состояния (is-done / is-work / is-check),
+    который приходит из view.py по названию текущего этапа. Здесь только
+    геометрия: цвет задаётся в style.css, поэтому палитра темы меняется
+    в одном месте.
+
+    Фон намеренно отсутствует: рисунок ложится на бумагу карточки, как и
+    остальная страница. Никаких подложек, теней и градиентов. -#}
+<svg class="scene__svg" viewBox="0 0 320 230" role="img"
+     aria-label="{{ view.scene.alt }}">
+  <path class="scene__ground" d="M6 216 H314"/>
+
+  {#- Участок: изыскания и проект. Дом ещё не начат, поэтому вместо стен —
+      разметка с колышками и натянутым шнуром. -#}
+  {% if view.scene.level == 'plot' %}
+  <g class="scene__part scene__part--plot">
+    <path class="scene__string" d="M40 188 H264"/>
+    <path class="scene__stake" d="M40 216 V184 M152 216 V184 M264 216 V184"/>
+  </g>
+  {% endif %}
+
+  {#- Фундамент: плита в разрезе с арматурным каркасом. -#}
+  {% if view.scene.has_foundation %}
+  <g class="scene__part scene__part--foundation {{ view.scene.tone['foundation'] }}">
+    <rect class="scene__slab" x="32" y="192" width="240" height="24" rx="3"/>
+    <path class="scene__rebar" d="M40 204 H264 M60 195 V214 M108 195 V214 M156 195 V214 M204 195 V214 M252 195 V214"/>
+  </g>
+  {% endif %}
+
+  {#- Коробка: кладка наружных стен с перевязкой швов. -#}
+  {% if view.scene.has_walls %}
+  <g class="scene__part scene__part--walls {{ view.scene.tone['walls'] }}">
+    <rect class="scene__wall" x="44" y="96" width="216" height="96"/>
+    <path class="scene__brick" d="M44 112 H260 M44 128 H260 M44 144 H260 M44 160 H260 M44 176 H260"/>
+    <path class="scene__brick" d="M60 96 V112 M84 96 V112 M108 96 V112 M132 96 V112 M156 96 V112 M180 96 V112 M204 96 V112 M228 96 V112 M252 96 V112"/>
+    <path class="scene__brick" d="M72 112 V128 M96 112 V128 M120 112 V128 M144 112 V128 M168 112 V128 M192 112 V128 M216 112 V128 M240 112 V128"/>
+    <path class="scene__brick" d="M60 128 V144 M84 128 V144 M108 128 V144 M132 128 V144 M156 128 V144 M180 128 V144 M204 128 V144 M228 128 V144 M252 128 V144"/>
+    <path class="scene__brick" d="M72 144 V160 M96 144 V160 M120 144 V160 M144 144 V160 M168 144 V160 M192 144 V160 M216 144 V160 M240 144 V160"/>
+    <path class="scene__brick" d="M60 160 V176 M84 160 V176 M108 160 V176 M132 160 V176 M156 160 V176 M180 160 V176 M204 160 V176 M228 160 V176 M252 160 V176"/>
+    <path class="scene__brick" d="M72 176 V192 M96 176 V192 M120 176 V192 M144 176 V192 M168 176 V192 M192 176 V192 M216 176 V192 M240 176 V192"/>
+  </g>
+  {% endif %}
+
+  {#- Кровля: два ската, свесы и дымовая труба. -#}
+  {% if view.scene.has_roof %}
+  <g class="scene__part scene__part--roof {{ view.scene.tone['roof'] }}">
+    <path class="scene__roof" d="M16 108 L152 28 L288 108 L288 122 L152 42 L16 122 Z"/>
+    <path class="scene__rib" d="M56 88 V102 M100 64 V78 M144 40 V54 M232 40 V54 M188 64 V78 M276 88 V102"/>
+    <rect class="scene__chimney" x="206" y="40" width="26" height="38"/>
+    <rect class="scene__cap" x="201" y="34" width="36" height="7" rx="2"/>
+  </g>
+  {% endif %}
+
+  {#- Инженерные сети: наружный блок, ввод и выпуск через кровлю,
+      водосточная труба у левого свеса. -#}
+  {% if view.scene.has_engineering %}
+  <g class="scene__part scene__part--engineering {{ view.scene.tone['engineering'] }}">
+    <rect class="scene__unit" x="270" y="178" width="38" height="34" rx="4"/>
+    <circle class="scene__fan" cx="289" cy="195" r="10"/>
+    <circle class="scene__lamp" cx="278" cy="184" r="2.5"/>
+    <path class="scene__pipe" d="M278 178 V112 H240 V70"/>
+    <path class="scene__pipe" d="M236 70 H244"/>
+    <path class="scene__pipe" d="M26 214 V104"/>
+  </g>
+  {% endif %}
+
+  {#- Отделка: окна со стеклопакетами и входная дверь. -#}
+  {% if view.scene.has_finish %}
+  <g class="scene__part scene__part--finish {{ view.scene.tone['finish'] }}">
+    <rect class="scene__glass" x="72" y="128" width="52" height="44" rx="2"/>
+    <path class="scene__sash" d="M98 128 V172 M72 150 H124"/>
+    <rect class="scene__glass" x="180" y="128" width="52" height="44" rx="2"/>
+    <path class="scene__sash" d="M206 128 V172 M180 150 H232"/>
+    <rect class="scene__door" x="134" y="146" width="36" height="46" rx="2"/>
+    <circle class="scene__handle" cx="165" cy="170" r="2.5"/>
+  </g>
+  {% endif %}
+
+  {#- Приёмка: дом готов, к входу выложена дорожка. -#}
+  {% if view.scene.has_handover %}
+  <g class="scene__part scene__part--handover {{ view.scene.tone['handover'] }}">
+    <path class="scene__walk" d="M138 192 L132 216 H172 L166 192 Z"/>
+    <path class="scene__paver" d="M135 202 H169 M133 209 H171"/>
+  </g>
+  {% endif %}
+</svg>

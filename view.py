@@ -108,18 +108,20 @@ def display_title(title: str) -> str:
 
 
 # --------------------------------------------------------------------------
-# Схема-домик
+# Дом на текущем этапе
 # --------------------------------------------------------------------------
 
-# У каждого этапа — свой чертёж: фундамент, кладка, кровля, сети, отделка.
-# Рисунок ищется по названию этапа, поэтому оператору достаточно назвать
-# этап «Кровля» или «Инженерные сети», чтобы он получил свою картинку.
+# Один крупный рисунок вместо полосы значков: на нём дом показан ровно
+# настолько, насколько он построен. Этап выбирается по НАЗВАНИЮ текущего
+# этапа, поэтому оператору достаточно переименовать этап в «Кровля» или
+# «Инженерные сети», и картинка сменится сама.
+#
 # Порядок правил важен: первое совпадение выигрывает, поэтому «геология»
-# стоит перед «фундаментом» (иначе изыскания получили бы плиту), а
-# «проект» — перед «сетями» (слово «смет» ловит «сет»).
-ICON_RULES = (
-    ("survey",      ("геолог", "изыск", "скважин", "бурен", "зондаж")),
-    ("design",      ("проект", "документац", "чертёж", "чертеж", "смет")),
+# и «проект» стоят перед «фундаментом» и «сетями» (слово «смет» ловит
+# «сет»), иначе изыскания получили бы готовую плиту.
+SCENE_RULES = (
+    ("plot",        ("геолог", "изыск", "скважин", "бурен", "зондаж",
+                     "проект", "документац", "чертёж", "чертеж", "смет")),
     ("foundation",  ("фундамент", "плит", "цокол", "ростверк", "основан")),
     ("walls",       ("несущ", "огражд", "стен", "кладк", "коробк", "каркас",
                      "конструкц", "кирпич", "перегородк", "перекрыт")),
@@ -131,19 +133,86 @@ ICON_RULES = (
     ("handover",    ("приёмк", "приемк", "сдач", "ключ", "итогов")),
 )
 
+# Что стоит на картинке к каждому этапу. Список — накопительный: к кровле
+# дом уже имеет фундамент и стены, к отделке — ещё и сети. Будущие слои
+# не рисуются серым контуром: недостроенное полотно читается как ошибка,
+# а не как план, поэтому впереди идущие части просто отсутствуют.
+SCENE_PARTS = {
+    "plot":        (),
+    "foundation":  ("foundation",),
+    "walls":       ("foundation", "walls"),
+    "roof":        ("foundation", "walls", "roof"),
+    "engineering": ("foundation", "walls", "roof", "engineering"),
+    "finish":      ("foundation", "walls", "roof", "engineering", "finish"),
+    "handover":    ("foundation", "walls", "roof", "engineering", "finish",
+                    "handover"),
+}
 
-def stage_icon(name: str) -> str:
-    """Какой чертёж нарисовать для этапа.
+# Какой слой сейчас в работе: он и получает акцентный цвет. Остальные
+# нарисованные части показаны «в материале» — как уже построенное.
+SCENE_ACTIVE = {
+    "foundation":  "foundation",
+    "walls":       "walls",
+    "roof":        "roof",
+    "engineering": "engineering",
+    "finish":      "finish",
+    "handover":    "handover",
+}
 
-    Этап без узнаваемой приметы («Пусконаладка», «Благоустройство») не
-    остаётся без картинки: он получает нейтральный значок-уровень, чтобы
-    стройка в списке не выглядела дырявой.
-    """
+SCENE_PARTS_ALL = ("foundation", "walls", "roof", "engineering", "finish",
+                   "handover")
+
+SCENE_ALT = {
+    "plot":        "Участок размечен, работы не начаты",
+    "foundation":  "Фундамент",
+    "walls":       "Коробка дома: кладка стен",
+    "roof":        "Коробка дома и кровля",
+    "engineering": "Дом с инженерными сетями",
+    "finish":      "Отделка: окна и входная дверь",
+    "handover":    "Готовый дом",
+}
+
+
+def scene_level(name: str) -> str:
+    """Какой дом рисовать для этапа. Незнакомое название — пустой участок."""
     low = (name or "").lower()
-    for key, words in ICON_RULES:
+    for key, words in SCENE_RULES:
         if any(w in low for w in words):
             return key
-    return "measure"
+    return "plot"
+
+
+def build_scene(stage) -> dict:
+    """Рисунок дома для текущего этапа: что построено и что делается сейчас.
+
+    stage — текущий этап (или None, если этапов нет). Возвращает набор
+    флагов для шаблона: какие части рисовать и каким цветом каждая.
+    """
+    level = scene_level(stage.name if stage else "")
+    parts = SCENE_PARTS.get(level, ())
+    active = SCENE_ACTIVE.get(level)
+    status = stage.status_key if stage else "none"
+
+    tone = {}
+    for part in parts:
+        if part == active and status != "done":
+            tone[part] = "is-check" if status == "check" else "is-work"
+        else:
+            tone[part] = "is-done"
+
+    alt = SCENE_ALT.get(level, SCENE_ALT["plot"])
+    if stage and level != "plot":
+        alt = f"{alt}. Этап «{stage.name}» — {stage.status_label}"
+
+    scene = {
+        "level": level,
+        "is_empty": not parts,
+        "tone": tone,
+        "alt": alt,
+    }
+    for part in SCENE_PARTS_ALL:
+        scene[f"has_{part}"] = part in parts
+    return scene
 
 
 def stage_percent(stage) -> int:
@@ -319,31 +388,8 @@ def build_view(data: ObjectData) -> dict:
             "checks": s.checks,
             "check_count": len(s.checks),
             "percent": stage_percent(s),
-            "icon": stage_icon(s.name),
             "counted_num": counted_index.get(id(s), 0),
         })
-
-    # Полоса готовности: по одному значку на этап, каждый со своим чертежом
-    # и состоянием. Отдельной «схемы дома» больше нет: клиент видит ровно
-    # то, что идёт по плану, — фундамент делается, кладка в работе, кровля
-    # ещё впереди. Ничего домысливать не нужно и нечего сравнивать с
-    # фотографией.
-    #
-    # Этапы «не применимо» остаются в полосе, но приглушённо и без ссылки:
-    # выкинуть их — значит умолчать о том, что в проекте есть, а вести на
-    # них клиента некуда.
-    milestones = [
-        {
-            "slug": s["slug"],
-            "name": s["name"],
-            "icon": s["icon"],
-            "status_key": s["status_key"],
-            "status_label": s["status_label"],
-            "is_na": s["is_na"],
-            "linked": not s["is_na"],
-        }
-        for s in stages
-    ]
 
     # Отчёты: сначала разбираем каждый, потом раскладываем по этапам.
     visits_by_num: dict[int, dict] = {}
@@ -521,7 +567,7 @@ def build_view(data: ObjectData) -> dict:
         "stages": stages,
         "stage_total": len(counted),
         "stages_done": sum(1 for s in counted if s.status_key == "done"),
-        "milestones": milestones,
+        "scene": build_scene(current),
         "current": {
             "name": current.name if current else "—",
             "status_label": current.status_label if current else "",

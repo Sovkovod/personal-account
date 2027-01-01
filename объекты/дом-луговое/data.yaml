@@ -30,10 +30,9 @@ object:
       - name: "Telegram"
         label: "Написать в Telegram"
         url: "https://t.me/tehnadzor_kazan"
-      # Второй мессенджер раскомментируйте, когда будет ссылка:
-      # - name: "MAX"
-      #   label: "Написать в MAX"
-      #   url: "https://max.ru/…"
+      - name: "MAX"
+        label: "Написать в MAX"
+        url: "https://max.ru/u/f9LHodD0cOLKWJHgJfpPt6B6tSdjsc9OXwiP4QC22XpaRgOkxGtfllUBwcE"
     company: "Технадзор Казань"
 
 # ---------------------------------------------------------------------------
