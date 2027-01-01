@@ -656,9 +656,11 @@ span + .meta-link::before {
    пятном на полуслове — при проявлении клиент читал бы «недоделку».
    Класс is-built ставит скрипт, когда блок показался на экране. Без
    скрипта или без анимаций зоны просто стоят в конечном состоянии. */
-.house__rise {
-  transform: translateY(420px);
-}
+/* До старта маска сдвинута вниз — дом закрыт, чтобы не мелькал собранным
+   и тут же не «пересобирался». Условие — класс js на <html>: он есть
+   только когда скрипты работают. Без них маска не сдвинута, и цветные
+   части видны сразу: анимация украшение, а не условие видимости. */
+.js .house__rise { transform: translateY(420px); }
 .house.is-built .house__rise {
   animation: house-rise .78s cubic-bezier(.22, .85, .28, 1) both;
 }
@@ -674,46 +676,6 @@ span + .meta-link::before {
 }
 @keyframes house-seal {
   from { opacity: 0; }
-}
-
-/* Подсветка легенды идёт вровень с ростом дома: строка загорается, когда
-   маска доходит до её уровня. Иначе легенда живёт отдельно от картинки. */
-.progress.is-built .legend__row {
-  animation: legend-in .34s var(--ease) both;
-  animation-delay: calc(var(--i, 0) * .09s);
-}
-@keyframes legend-in {
-  from { opacity: 0; transform: translateX(-6px); }
-}
-
-/* Подсказка «нажмите на часть дома»: нужна один раз, пока клиент не знает,
-   что снимок интерактивный. Появляется вместе с ростом дома (не при
-   загрузке — блок ниже сгиба) и гаснет сама, места не занимая. */
-.house__hint {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 10px;
-  font-size: var(--fs-xs);
-  color: var(--muted);
-  opacity: 0;
-}
-.house__hint::before {
-  content: "";
-  flex: none;
-  width: 22px;
-  height: 1px;
-  background: currentColor;
-  opacity: .5;
-}
-.progress.is-built .house__hint {
-  animation: hint-in .4s var(--ease) .9s both, hint-out 1s var(--ease) 4.6s both;
-}
-@keyframes hint-in {
-  to { opacity: 1; }
-}
-@keyframes hint-out {
-  to { opacity: 0; visibility: hidden; }
 }
 
 /* Обводка силуэта: единственный «парадный» акцент, загорается при сдаче. */
@@ -1951,5 +1913,11 @@ body.is-locked { overflow: hidden; }
   /* Задержка — тоже движение: с ней дом всё равно «рос» бы на глазах,
      только быстрее. При отключённом движении он должен появиться целиком
      и сразу. Обнуление делает это одним правилом для всех анимаций. */
-  .house__rise { transform: none; }
+  /* Маска: единственное, что тут осталось бы движением — её подъём.
+     Снимаем предстартовый сдвиг (он специфичнее класса .js) и обнуляем
+     задержку, поэтому дом появляется сразу собранным. */
+  .js .house__rise {
+    transform: none;
+    animation: none;
+  }
 }

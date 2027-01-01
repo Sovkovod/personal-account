@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="ru">
 <head>
 <meta charset="utf-8">
@@ -175,7 +175,7 @@
     </div>
 
     <!-- шкала прогресса по этапам -->
-    <div class="progress" data-house>
+    <div class="progress">
       <div class="progress__head">
         <span class="progress__title">Готовность объекта</span>
         <span class="progress__total"><b class="num">{{ view.progress }}%</b> · принято {{ view.stages_done }} из {{ view.stage_total }}</span>
@@ -186,7 +186,7 @@
            стройку, а не схему рядом с ней. Границы зон сняты с самого снимка
            (tools/prep-house.py), поэтому цвет ложится точно по кровле, стене
            и цоколю. Координаты — в пикселях снимка 928×420. -->
-      <figure class="house">
+      <figure class="house" data-house>
         <div class="house__frame">
           <img class="house__photo" src="assets/house/house.webp" width="928" height="420"
                alt="Дом на участке — фотография объекта">
@@ -227,7 +227,7 @@
             <!-- кровля: скаты над линией карниза -->
             {% set r = view.house.roof %}
             {% if r.linked %}<a href="#{{ r.slug }}" aria-label="{{ r.name }} — {{ r.status_label }}. Перейти к этапу">{% endif %}
-            <g class="house__zone house__zone--roof is-{{ r.status_key }}" data-part="{{ r.slug }}" style="--i: 3">
+            <g class="house__zone house__zone--roof is-{{ r.status_key }}" data-part="{{ r.slug }}">
               <image href="assets/house/house.webp" width="928" height="420"
                      clip-path="url(#hz-roof)"/>
             </g>
@@ -236,7 +236,7 @@
             <!-- стена: от карниза до цоколя -->
             {% set w = view.house.walls %}
             {% if w.linked %}<a href="#{{ w.slug }}" aria-label="{{ w.name }} — {{ w.status_label }}. Перейти к этапу">{% endif %}
-            <g class="house__zone house__zone--walls is-{{ w.status_key }}" data-part="{{ w.slug }}" style="--i: 1">
+            <g class="house__zone house__zone--walls is-{{ w.status_key }}" data-part="{{ w.slug }}">
               <image href="assets/house/house.webp" width="928" height="420"
                      clip-path="url(#hz-walls)"/>
             </g>
@@ -247,7 +247,7 @@
                  уровень, на котором идут скрытые работы. -->
             {% set e = view.house.engineering %}
             {% if e.linked %}<a href="#{{ e.slug }}" aria-label="{{ e.name }} — {{ e.status_label }}. Перейти к этапу">{% endif %}
-            <g class="house__zone house__zone--engineering is-{{ e.status_key }}" data-part="{{ e.slug }}" style="--i: 4">
+            <g class="house__zone house__zone--engineering is-{{ e.status_key }}" data-part="{{ e.slug }}">
               <image href="assets/house/house.webp" width="928" height="420"
                      clip-path="url(#hz-engineering)"/>
             </g>
@@ -256,7 +256,7 @@
             <!-- проёмы: окна и входная группа, к ним привязана отделка -->
             {% set fin = view.house.finish %}
             {% if fin.linked %}<a href="#{{ fin.slug }}" aria-label="{{ fin.name }} — {{ fin.status_label }}. Перейти к этапу">{% endif %}
-            <g class="house__zone house__zone--openings is-{{ fin.status_key }}" data-part="{{ fin.slug }}" style="--i: 5">
+            <g class="house__zone house__zone--openings is-{{ fin.status_key }}" data-part="{{ fin.slug }}">
               <image href="assets/house/house.webp" width="928" height="420"
                      clip-path="url(#hz-openings)"/>
             </g>
@@ -265,7 +265,7 @@
             <!-- цоколь -->
             {% set f = view.house.foundation %}
             {% if f.linked %}<a href="#{{ f.slug }}" aria-label="Фундамент — {{ f.status_label }}. Перейти к этапу">{% endif %}
-            <g class="house__zone house__zone--foundation is-{{ f.status_key }}" data-part="{{ f.slug }}" style="--i: 0">
+            <g class="house__zone house__zone--foundation is-{{ f.status_key }}" data-part="{{ f.slug }}">
               <image href="assets/house/house.webp" width="928" height="420"
                      clip-path="url(#hz-foundation)"/>
             </g>
@@ -281,14 +281,10 @@
         </div>
       </figure>
 
-      <!-- Подсказка о том, что снимок живой: без неё клиент читает дом как
-           картинку и не догадывается, что части нажимаются. Уходит сама. -->
-      <p class="house__hint">Нажмите на часть дома — откроется её этап</p>
-
       <!-- легенда: этапы по порядку, точка — состояние -->
       <ol class="legend">
         {% for s in view.stages if not s.is_na %}
-        <li class="legend__row is-{{ s.status_key }}" style="--i: {{ loop.index0 }}">
+        <li class="legend__row is-{{ s.status_key }}">
           <a class="legend__link" href="#{{ s.slug }}">
             <span class="legend__dot" aria-hidden="true"></span>
             <span class="legend__name">{{ s.name }}</span>
