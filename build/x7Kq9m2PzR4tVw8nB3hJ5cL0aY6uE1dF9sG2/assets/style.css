@@ -581,144 +581,243 @@ span + .meta-link::before {
   color: var(--red);
 }
 
-/* ---------- 7. Ход стройки --------------------------------------------- */
-/* Полоса этапов: у каждого свой чертёж. Задача блока — ответить на вопрос
-   «до чего дошли» одной прокруткой, поэтому подписей минимум, а состояние
-   читается по цвету картинки и точки. Никаких полутонов: этап либо
-   закрашен, либо обведён — промежуточных «наполовину серых» состояний нет,
-   их невозможно прочитать на телефоне. */
-.steps {
-  display: grid;
-  /* Четыре колонки на широком экране. Auto-fill здесь давал рваный ряд:
-     при восьми этапах и семи влезающих колонках последний оставался
-     один, и полоса выглядела оборванной. Четыре на две строки —
-     ровный прямоугольник при любом числе этапов от четырёх. */
-  grid-template-columns: repeat(4, 1fr);
-  /* Потолок ширины полосы: на большом экране клетки иначе растягивались
-     до 230 px, а чертёж внутри оставался сотней пикселей — вокруг рисунка
-     зияла пустота. Ограничиваем полосу, а не рисунок: так клетка и
-     картинка сохраняют пропорцию на любой ширине. */
-  max-width: 600px;
-  gap: 2px;
-  margin-bottom: var(--sp-4);
-  border-top: 1px solid var(--line);
-}
-.step { border-bottom: 1px solid var(--line); }
-.step__link {
+/* ---------- 7. Дом на текущем этапе ------------------------------------ */
+/* Один крупный рисунок вместо полосы значков. Что уже построено — плотная
+   зелень; то, что делается прямо сейчас, — светлая заливка с зелёным или
+   терракотовым контуром. Будущие части не рисуются серым контуром: пустое
+   полотно читается как ошибка вёрстки, а не как план, поэтому дом просто
+   достраивается от этапа к этапу и на приёмке становится целым. */
+.scene {
   display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 5px;
-  min-height: 44px;
-  padding: 10px 6px 8px;
-  text-decoration: none;
-  color: inherit;
+  justify-content: center;
+  margin-bottom: var(--sp-4);
 }
-.step__draw { display: block; }
-.step__draw svg {
+.scene__svg {
   display: block;
   width: 100%;
-  /* Потолок нужен и рисунку: в узкой колонке он упирается в ширину
-     клетки, а на широком экране не должен раздуваться в плакат.
-     Держим чертёж небольшим: это строка состояния, а не иллюстрация,
-     и восемь крупных картинок растянули бы блок на пол-экрана. */
-  max-width: 96px;
-  margin: 0 auto;
+  max-width: 420px;
   height: auto;
-  /* Рисунки одного размера: пропорция 64×48, поэтому все значки в полосе
-     встают на одну высоту и строки не «пляшут». */
-  aspect-ratio: 64 / 48;
   overflow: visible;
 }
 
-/* Общая графика значков. Масса — то, что построено: её и красит состояние.
-   Линии — рёбра и разметка, они остаются на месте при любом статусе, иначе
-   не начатый этап превращался бы в пустое место. Пунктир (i-ghost) —
-   контур того, что ещё предстоит. */
-.i-mass {
+/* Цвета частей. Каждая группа получает состояние из view.py: is-done для
+   построенного, is-work для текущего этапа, is-check для приёмки. */
+.scene__part { transition: fill var(--dur) var(--ease), stroke var(--dur) var(--ease); }
+
+/* Земля и разметка участка — служебная графика, она не красится состоянием. */
+.scene__ground {
+  fill: none;
+  stroke: var(--line-2);
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+.scene__stake,
+.scene__string {
+  fill: none;
+  stroke: var(--line-2);
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+.scene__string { stroke-dasharray: 6 5; }
+
+/* Фундамент: плита и арматура. */
+.scene__slab {
   fill: var(--paper-2);
   stroke: var(--line-2);
   stroke-width: 1.5;
   stroke-linejoin: round;
-  transition: fill var(--dur) var(--ease), stroke var(--dur) var(--ease);
 }
-.i-line {
+.scene__rebar {
+  fill: none;
+  stroke: var(--line-2);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}
+
+/* Коробка: кладка и швы перевязки. */
+.scene__gable {
+  fill: var(--paper-2);
+  stroke: var(--line-2);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+.scene__wall {
+  fill: var(--paper-2);
+  stroke: var(--line-2);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+.scene__brick {
+  fill: none;
+  stroke: var(--line-2);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}
+
+/* Кровля: скаты, рёбра, труба. */
+.scene__roof {
+  fill: var(--paper-2);
+  stroke: var(--line-2);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+.scene__rib,
+.scene__chimney,
+.scene__cap {
+  fill: none;
+  stroke: var(--line-2);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.scene__chimney, .scene__cap { fill: var(--paper-2); }
+
+/* Сети: наружный блок, ввод и выпуск. */
+.scene__unit {
+  fill: var(--paper-2);
+  stroke: var(--line-2);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+.scene__fan,
+.scene__lamp {
+  fill: none;
+  stroke: var(--line-2);
+  stroke-width: 1.5;
+}
+.scene__lamp { fill: var(--line-2); }
+.scene__pipe {
   fill: none;
   stroke: var(--line-2);
   stroke-width: 1.5;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-.i-ghost {
-  fill: none;
-  stroke: var(--line);
+
+/* Отделка: окна со стеклопакетами и входная дверь. */
+.scene__glass {
+  fill: var(--paper-2);
+  stroke: var(--line-2);
   stroke-width: 1.5;
-  stroke-dasharray: 4 4;
+  stroke-linejoin: round;
+}
+.scene__sash {
+  fill: none;
+  stroke: var(--line-2);
+  stroke-width: 1.5;
+}
+.scene__door {
+  fill: var(--paper-2);
+  stroke: var(--line-2);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+.scene__threshold {
+  fill: none;
+  stroke: var(--line-2);
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+.scene__handle { fill: var(--line-2); }
+
+/* Приёмка: дорожка к входу. */
+.scene__walk {
+  fill: var(--paper-2);
+  stroke: var(--line-2);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+.scene__paver {
+  fill: none;
+  stroke: var(--line-2);
+  stroke-width: 1.5;
   stroke-linecap: round;
 }
 
-/* Состояние этапа. Принят — плотная зелень, в работе — светлая заливка с
-   зелёным контуром, приёмка — терракота, не начат — бумага. Разница между
-   «в работе» и «принят» видна не только по цвету: принятый этап закрашен
-   целиком, у работающего контур темнее заливки. */
-.step--done .i-mass { fill: var(--green); stroke: var(--green); }
-.step--done .i-line { stroke: #F6F5F2; opacity: .55; }
-.step--work .i-mass { fill: #E3EBE6; stroke: var(--green); }
-.step--work .i-line { stroke: var(--green); opacity: .7; }
-.step--check .i-mass { fill: #F6E7DA; stroke: var(--terra); }
-.step--check .i-line { stroke: var(--terra); opacity: .7; }
-.step--none .i-mass,
-.step--na .i-mass { fill: var(--paper); stroke: var(--line-2); }
-.step--na .step__draw { opacity: .45; }
-.step--na .step__name,
-.step--na .step__label { color: var(--muted); }
+/* Построено: плотная зелень. Швы и рёбра светлеют, чтобы кладка читалась
+   как кладка, а не как зелёное пятно. */
+.scene__part.is-done .scene__slab,
+.scene__part.is-done .scene__gable,
+.scene__part.is-done .scene__wall,
+.scene__part.is-done .scene__roof,
+.scene__part.is-done .scene__chimney,
+.scene__part.is-done .scene__cap,
+.scene__part.is-done .scene__unit,
+.scene__part.is-done .scene__glass,
+.scene__part.is-done .scene__door,
+.scene__part.is-done .scene__walk,
+.scene__part.is-done .scene__pipe {
+  fill: var(--green);
+  stroke: var(--green);
+}
+.scene__part.is-done .scene__brick,
+.scene__part.is-done .scene__rebar,
+.scene__part.is-done .scene__rib,
+.scene__part.is-done .scene__sash,
+.scene__part.is-done .scene__fan,
+.scene__part.is-done .scene__paver,
+.scene__part.is-done .scene__threshold {
+  stroke: #F6F5F2;
+  opacity: .55;
+}
+.scene__part.is-done .scene__lamp,
+.scene__part.is-done .scene__handle { fill: #F6F5F2; opacity: .7; }
 
-/* Подпись под значком: имя этапа и состояние. Держим точку слева, как в
-   списках: она даёт быстрый цветовой якорь, не перегружая строку. */
-.step__state {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-  /* Строка подписи занимает всю ширину колонки: родитель центрирует
-     детей, и без этого подпись сжалась бы по содержимому и «повисла»
-     посередине, оторвавшись от левого края соседей. */
-  width: 100%;
+/* В работе: светлая заливка с зелёным контуром. */
+.scene__part.is-work .scene__slab,
+.scene__part.is-work .scene__gable,
+.scene__part.is-work .scene__wall,
+.scene__part.is-work .scene__roof,
+.scene__part.is-work .scene__chimney,
+.scene__part.is-work .scene__cap,
+.scene__part.is-work .scene__unit,
+.scene__part.is-work .scene__glass,
+.scene__part.is-work .scene__door,
+.scene__part.is-work .scene__walk {
+  fill: #E3EBE6;
+  stroke: var(--green);
 }
-.step__dot {
-  flex: none;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  box-sizing: border-box;
-  border: 2px solid var(--line-2);
-  background: var(--paper-3);
+.scene__part.is-work .scene__brick,
+.scene__part.is-work .scene__rebar,
+.scene__part.is-work .scene__rib,
+.scene__part.is-work .scene__sash,
+.scene__part.is-work .scene__fan,
+.scene__part.is-work .scene__paver,
+.scene__part.is-work .scene__threshold,
+.scene__part.is-work .scene__pipe {
+  stroke: var(--green);
+  opacity: .7;
 }
-.step__name {
-  flex: 1;
-  min-width: 0;
-  font-size: var(--fs-xs);
-  line-height: 1.3;
+.scene__part.is-work .scene__lamp,
+.scene__part.is-work .scene__handle { fill: var(--green); }
+
+/* Приёмка: терракота — этап сделан, но ещё не принят. */
+.scene__part.is-check .scene__slab,
+.scene__part.is-check .scene__gable,
+.scene__part.is-check .scene__wall,
+.scene__part.is-check .scene__roof,
+.scene__part.is-check .scene__chimney,
+.scene__part.is-check .scene__cap,
+.scene__part.is-check .scene__unit,
+.scene__part.is-check .scene__glass,
+.scene__part.is-check .scene__door,
+.scene__part.is-check .scene__walk {
+  fill: #F6E7DA;
+  stroke: var(--terra);
 }
-.step__label {
-  width: 100%;
-  padding-left: 14px;
-  font-size: var(--fs-xs);
-  line-height: 1.3;
-  color: var(--muted);
+.scene__part.is-check .scene__brick,
+.scene__part.is-check .scene__rebar,
+.scene__part.is-check .scene__rib,
+.scene__part.is-check .scene__sash,
+.scene__part.is-check .scene__fan,
+.scene__part.is-check .scene__paver,
+.scene__part.is-check .scene__threshold,
+.scene__part.is-check .scene__pipe {
+  stroke: var(--terra);
+  opacity: .7;
 }
-.step--done .step__dot { border-color: var(--green); background: var(--green); }
-.step--work .step__dot { border-color: var(--green); }
-.step--check .step__dot { border-color: var(--terra); }
-.step--done .step__name,
-.step--work .step__name,
-.step--check .step__name { color: var(--ink); font-weight: 500; }
-.step--none .step__name,
-.step--none .step__label { color: var(--muted); }
-@media (hover: hover) {
-  .step__link:hover .step__name { color: var(--ink); }
-  .step__link:hover .i-mass { stroke: var(--ink); }
-}
+.scene__part.is-check .scene__lamp,
+.scene__part.is-check .scene__handle { fill: var(--terra); }
 /* ---------- 7. Полоса прогресса ---------------------------------------- */
 .progress {
   margin-top: clamp(24px, 3vw, 36px);
@@ -1737,11 +1836,9 @@ body.is-locked { overflow: hidden; }
   .feed__ico { width: 22px; height: 22px; font-size: 9.5px; }
   .hero__actions .btn { flex: 1 1 auto; }
   .lb__nav { display: none; }
-  /* Полоса этапов на телефоне: две колонки. В одну колонку значки вышли бы
-     крупными плашками и клиент листал бы их дольше, чем читал. */
-  .steps { grid-template-columns: repeat(2, 1fr); }
-  .step__link { padding: 10px 4px 8px; }
-  .step__name, .step__label { font-size: 11.5px; }
+  /* Дом на телефоне: рисунок упирается в ширину карточки, а не в потолок
+     420 px — на узком экране места хватает и без него. */
+  .scene__svg { max-width: none; }
   .vgroup__head { grid-template-columns: 26px 1fr 16px; gap: var(--sp-3); }
   .hero__meta { flex-direction: column; gap: 10px; }
   .meta-link + .meta-link::before,

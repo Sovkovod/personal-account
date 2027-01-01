@@ -1,0 +1,222 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8">
+<link rel="stylesheet" href="assets/style.css">
+<style>
+* { box-sizing: border-box; }
+html, body { margin:0; padding:0; background:#FFFFFF; width:100%; }
+.wrap {
+  display:grid; grid-template-columns:repeat(4, 280px);
+  gap:10px; padding:10px; width:max-content;
+}
+.cell { margin:0; width:280px; }
+.cell figcaption {
+  height:18px; margin:0; overflow:hidden;
+  font:600 11px/18px sans-serif; color:#63635E;
+  text-transform:uppercase; letter-spacing:.05em;
+}
+.cell .scene__svg { display:block; width:280px; max-width:none; }
+</style></head><body><div class="wrap"><figure class="cell"><figcaption>Участок</figcaption><svg class="scene__svg" viewBox="0 0 320 230" role="img"
+     aria-label="Участок размечен, работы не начаты">
+  <path class="scene__ground" d="M6 216 H314"/>
+  <g class="scene__part scene__part--plot">
+    <path class="scene__stake" d="M46 216 V198 M152 216 V198 M258 216 V198"/>
+    <path class="scene__string" d="M46 202 H258"/>
+  </g>
+  
+</svg></figure><figure class="cell"><figcaption>Фундамент</figcaption><svg class="scene__svg" viewBox="0 0 320 230" role="img"
+     aria-label="Фундамент. Этап «Фундамент» — В работе">
+  <path class="scene__ground" d="M6 216 H314"/>
+  <g class="scene__part scene__part--foundation is-work">
+    <rect class="scene__slab" x="32" y="192" width="240" height="24" rx="3"/>
+    <path class="scene__rebar" d="M40 204 H264 M60 195 V214 M108 195 V214 M156 195 V214 M204 195 V214 M252 195 V214"/>
+  </g>
+  
+</svg></figure><figure class="cell"><figcaption>Коробка</figcaption><svg class="scene__svg" viewBox="0 0 320 230" role="img"
+     aria-label="Коробка дома: кладка стен. Этап «Несущие и ограждающие конструкции» — В работе">
+  <path class="scene__ground" d="M6 216 H314"/>
+  <g class="scene__part scene__part--foundation is-done">
+    <rect class="scene__slab" x="32" y="192" width="240" height="24" rx="3"/>
+    <path class="scene__rebar" d="M40 204 H264 M60 195 V214 M108 195 V214 M156 195 V214 M204 195 V214 M252 195 V214"/>
+  </g>
+  
+  <g class="scene__part scene__part--walls is-work">
+    <path class="scene__gable" d="M44 96 L152 40 L260 96 Z"/>
+    <rect class="scene__wall" x="44" y="96" width="216" height="96"/>
+    <path class="scene__brick" d="M44 112 H260 M44 128 H260 M44 144 H260 M44 160 H260 M44 176 H260"/>
+    <path class="scene__brick" d="M60 96 V112 M84 96 V112 M108 96 V112 M132 96 V112 M156 96 V112 M180 96 V112 M204 96 V112 M228 96 V112 M252 96 V112"/>
+    <path class="scene__brick" d="M72 112 V128 M96 112 V128 M120 112 V128 M144 112 V128 M168 112 V128 M192 112 V128 M216 112 V128 M240 112 V128"/>
+    <path class="scene__brick" d="M60 128 V144 M84 128 V144 M108 128 V144 M132 128 V144 M156 128 V144 M180 128 V144 M204 128 V144 M228 128 V144 M252 128 V144"/>
+    <path class="scene__brick" d="M72 144 V160 M96 144 V160 M120 144 V160 M144 144 V160 M168 144 V160 M192 144 V160 M216 144 V160 M240 144 V160"/>
+    <path class="scene__brick" d="M60 160 V176 M84 160 V176 M108 160 V176 M132 160 V176 M156 160 V176 M180 160 V176 M204 160 V176 M228 160 V176 M252 160 V176"/>
+    <path class="scene__brick" d="M72 176 V192 M96 176 V192 M120 176 V192 M144 176 V192 M168 176 V192 M192 176 V192 M216 176 V192 M240 176 V192"/>
+  </g>
+  
+</svg></figure><figure class="cell"><figcaption>Кровля</figcaption><svg class="scene__svg" viewBox="0 0 320 230" role="img"
+     aria-label="Коробка дома и кровля. Этап «Кровля» — В работе">
+  <path class="scene__ground" d="M6 216 H314"/>
+  <g class="scene__part scene__part--foundation is-done">
+    <rect class="scene__slab" x="32" y="192" width="240" height="24" rx="3"/>
+    <path class="scene__rebar" d="M40 204 H264 M60 195 V214 M108 195 V214 M156 195 V214 M204 195 V214 M252 195 V214"/>
+  </g>
+  
+  <g class="scene__part scene__part--walls is-done">
+    <path class="scene__gable" d="M44 96 L152 40 L260 96 Z"/>
+    <rect class="scene__wall" x="44" y="96" width="216" height="96"/>
+    <path class="scene__brick" d="M44 112 H260 M44 128 H260 M44 144 H260 M44 160 H260 M44 176 H260"/>
+    <path class="scene__brick" d="M60 96 V112 M84 96 V112 M108 96 V112 M132 96 V112 M156 96 V112 M180 96 V112 M204 96 V112 M228 96 V112 M252 96 V112"/>
+    <path class="scene__brick" d="M72 112 V128 M96 112 V128 M120 112 V128 M144 112 V128 M168 112 V128 M192 112 V128 M216 112 V128 M240 112 V128"/>
+    <path class="scene__brick" d="M60 128 V144 M84 128 V144 M108 128 V144 M132 128 V144 M156 128 V144 M180 128 V144 M204 128 V144 M228 128 V144 M252 128 V144"/>
+    <path class="scene__brick" d="M72 144 V160 M96 144 V160 M120 144 V160 M144 144 V160 M168 144 V160 M192 144 V160 M216 144 V160 M240 144 V160"/>
+    <path class="scene__brick" d="M60 160 V176 M84 160 V176 M108 160 V176 M132 160 V176 M156 160 V176 M180 160 V176 M204 160 V176 M228 160 V176 M252 160 V176"/>
+    <path class="scene__brick" d="M72 176 V192 M96 176 V192 M120 176 V192 M144 176 V192 M168 176 V192 M192 176 V192 M216 176 V192 M240 176 V192"/>
+  </g>
+  
+  <g class="scene__part scene__part--roof is-work">
+    <path class="scene__roof" d="M16 108 L152 28 L288 108 L288 122 L152 42 L16 122 Z"/>
+    <path class="scene__rib" d="M56 88 V102 M100 64 V78 M144 40 V54 M232 40 V54 M188 64 V78 M276 88 V102"/>
+  </g>
+  
+  <g class="scene__part scene__part--chimney is-work">
+    <path class="scene__chimney" d="M204 30 H232 V78 L204 62 Z"/>
+    <rect class="scene__cap" x="198" y="24" width="40" height="7" rx="2"/>
+  </g>
+  
+</svg></figure><figure class="cell"><figcaption>Сети</figcaption><svg class="scene__svg" viewBox="0 0 320 230" role="img"
+     aria-label="Дом с инженерными сетями. Этап «Инженерные сети» — В работе">
+  <path class="scene__ground" d="M6 216 H314"/>
+  <g class="scene__part scene__part--foundation is-done">
+    <rect class="scene__slab" x="32" y="192" width="240" height="24" rx="3"/>
+    <path class="scene__rebar" d="M40 204 H264 M60 195 V214 M108 195 V214 M156 195 V214 M204 195 V214 M252 195 V214"/>
+  </g>
+  
+  <g class="scene__part scene__part--walls is-done">
+    <path class="scene__gable" d="M44 96 L152 40 L260 96 Z"/>
+    <rect class="scene__wall" x="44" y="96" width="216" height="96"/>
+    <path class="scene__brick" d="M44 112 H260 M44 128 H260 M44 144 H260 M44 160 H260 M44 176 H260"/>
+    <path class="scene__brick" d="M60 96 V112 M84 96 V112 M108 96 V112 M132 96 V112 M156 96 V112 M180 96 V112 M204 96 V112 M228 96 V112 M252 96 V112"/>
+    <path class="scene__brick" d="M72 112 V128 M96 112 V128 M120 112 V128 M144 112 V128 M168 112 V128 M192 112 V128 M216 112 V128 M240 112 V128"/>
+    <path class="scene__brick" d="M60 128 V144 M84 128 V144 M108 128 V144 M132 128 V144 M156 128 V144 M180 128 V144 M204 128 V144 M228 128 V144 M252 128 V144"/>
+    <path class="scene__brick" d="M72 144 V160 M96 144 V160 M120 144 V160 M144 144 V160 M168 144 V160 M192 144 V160 M216 144 V160 M240 144 V160"/>
+    <path class="scene__brick" d="M60 160 V176 M84 160 V176 M108 160 V176 M132 160 V176 M156 160 V176 M180 160 V176 M204 160 V176 M228 160 V176 M252 160 V176"/>
+    <path class="scene__brick" d="M72 176 V192 M96 176 V192 M120 176 V192 M144 176 V192 M168 176 V192 M192 176 V192 M216 176 V192 M240 176 V192"/>
+  </g>
+  
+  <g class="scene__part scene__part--roof is-done">
+    <path class="scene__roof" d="M16 108 L152 28 L288 108 L288 122 L152 42 L16 122 Z"/>
+    <path class="scene__rib" d="M56 88 V102 M100 64 V78 M144 40 V54 M232 40 V54 M188 64 V78 M276 88 V102"/>
+  </g>
+  
+  <g class="scene__part scene__part--chimney is-done">
+    <path class="scene__chimney" d="M204 30 H232 V78 L204 62 Z"/>
+    <rect class="scene__cap" x="198" y="24" width="40" height="7" rx="2"/>
+  </g>
+  
+  <g class="scene__part scene__part--engineering is-work">
+    <rect class="scene__unit" x="276" y="182" width="36" height="34" rx="4"/>
+    <circle class="scene__fan" cx="294" cy="199" r="10"/>
+    <circle class="scene__lamp" cx="284" cy="189" r="2.5"/>
+    <path class="scene__pipe" d="M276 182 V172 H256"/>
+    <path class="scene__pipe" d="M26 112 V216"/>
+  </g>
+  
+</svg></figure><figure class="cell"><figcaption>Отделка</figcaption><svg class="scene__svg" viewBox="0 0 320 230" role="img"
+     aria-label="Отделка: окна и входная дверь. Этап «Отделка» — В работе">
+  <path class="scene__ground" d="M6 216 H314"/>
+  <g class="scene__part scene__part--foundation is-done">
+    <rect class="scene__slab" x="32" y="192" width="240" height="24" rx="3"/>
+    <path class="scene__rebar" d="M40 204 H264 M60 195 V214 M108 195 V214 M156 195 V214 M204 195 V214 M252 195 V214"/>
+  </g>
+  
+  <g class="scene__part scene__part--walls is-done">
+    <path class="scene__gable" d="M44 96 L152 40 L260 96 Z"/>
+    <rect class="scene__wall" x="44" y="96" width="216" height="96"/>
+    <path class="scene__brick" d="M44 112 H260 M44 128 H260 M44 144 H260 M44 160 H260 M44 176 H260"/>
+    <path class="scene__brick" d="M60 96 V112 M84 96 V112 M108 96 V112 M132 96 V112 M156 96 V112 M180 96 V112 M204 96 V112 M228 96 V112 M252 96 V112"/>
+    <path class="scene__brick" d="M72 112 V128 M96 112 V128 M120 112 V128 M144 112 V128 M168 112 V128 M192 112 V128 M216 112 V128 M240 112 V128"/>
+    <path class="scene__brick" d="M60 128 V144 M84 128 V144 M108 128 V144 M132 128 V144 M156 128 V144 M180 128 V144 M204 128 V144 M228 128 V144 M252 128 V144"/>
+    <path class="scene__brick" d="M72 144 V160 M96 144 V160 M120 144 V160 M144 144 V160 M168 144 V160 M192 144 V160 M216 144 V160 M240 144 V160"/>
+    <path class="scene__brick" d="M60 160 V176 M84 160 V176 M108 160 V176 M132 160 V176 M156 160 V176 M180 160 V176 M204 160 V176 M228 160 V176 M252 160 V176"/>
+    <path class="scene__brick" d="M72 176 V192 M96 176 V192 M120 176 V192 M144 176 V192 M168 176 V192 M192 176 V192 M216 176 V192 M240 176 V192"/>
+  </g>
+  
+  <g class="scene__part scene__part--roof is-done">
+    <path class="scene__roof" d="M16 108 L152 28 L288 108 L288 122 L152 42 L16 122 Z"/>
+    <path class="scene__rib" d="M56 88 V102 M100 64 V78 M144 40 V54 M232 40 V54 M188 64 V78 M276 88 V102"/>
+  </g>
+  
+  <g class="scene__part scene__part--chimney is-done">
+    <path class="scene__chimney" d="M204 30 H232 V78 L204 62 Z"/>
+    <rect class="scene__cap" x="198" y="24" width="40" height="7" rx="2"/>
+  </g>
+  
+  <g class="scene__part scene__part--engineering is-done">
+    <rect class="scene__unit" x="276" y="182" width="36" height="34" rx="4"/>
+    <circle class="scene__fan" cx="294" cy="199" r="10"/>
+    <circle class="scene__lamp" cx="284" cy="189" r="2.5"/>
+    <path class="scene__pipe" d="M276 182 V172 H256"/>
+    <path class="scene__pipe" d="M26 112 V216"/>
+  </g>
+  
+  <g class="scene__part scene__part--finish is-work">
+    <rect class="scene__glass" x="72" y="128" width="52" height="44" rx="2"/>
+    <path class="scene__sash" d="M98 128 V172 M72 150 H124"/>
+    <rect class="scene__glass" x="180" y="128" width="52" height="44" rx="2"/>
+    <path class="scene__sash" d="M206 128 V172 M180 150 H232"/>
+    <rect class="scene__door" x="134" y="152" width="36" height="40" rx="2"/>
+    <path class="scene__threshold" d="M132 192 H172"/>
+    <circle class="scene__handle" cx="165" cy="172" r="2.5"/>
+  </g>
+  
+</svg></figure><figure class="cell"><figcaption>Готовый дом</figcaption><svg class="scene__svg" viewBox="0 0 320 230" role="img"
+     aria-label="Готовый дом. Этап «Итоговая приёмка» — Приёмка">
+  <path class="scene__ground" d="M6 216 H314"/>
+  <g class="scene__part scene__part--foundation is-done">
+    <rect class="scene__slab" x="32" y="192" width="240" height="24" rx="3"/>
+    <path class="scene__rebar" d="M40 204 H264 M60 195 V214 M108 195 V214 M156 195 V214 M204 195 V214 M252 195 V214"/>
+  </g>
+  
+  <g class="scene__part scene__part--walls is-done">
+    <path class="scene__gable" d="M44 96 L152 40 L260 96 Z"/>
+    <rect class="scene__wall" x="44" y="96" width="216" height="96"/>
+    <path class="scene__brick" d="M44 112 H260 M44 128 H260 M44 144 H260 M44 160 H260 M44 176 H260"/>
+    <path class="scene__brick" d="M60 96 V112 M84 96 V112 M108 96 V112 M132 96 V112 M156 96 V112 M180 96 V112 M204 96 V112 M228 96 V112 M252 96 V112"/>
+    <path class="scene__brick" d="M72 112 V128 M96 112 V128 M120 112 V128 M144 112 V128 M168 112 V128 M192 112 V128 M216 112 V128 M240 112 V128"/>
+    <path class="scene__brick" d="M60 128 V144 M84 128 V144 M108 128 V144 M132 128 V144 M156 128 V144 M180 128 V144 M204 128 V144 M228 128 V144 M252 128 V144"/>
+    <path class="scene__brick" d="M72 144 V160 M96 144 V160 M120 144 V160 M144 144 V160 M168 144 V160 M192 144 V160 M216 144 V160 M240 144 V160"/>
+    <path class="scene__brick" d="M60 160 V176 M84 160 V176 M108 160 V176 M132 160 V176 M156 160 V176 M180 160 V176 M204 160 V176 M228 160 V176 M252 160 V176"/>
+    <path class="scene__brick" d="M72 176 V192 M96 176 V192 M120 176 V192 M144 176 V192 M168 176 V192 M192 176 V192 M216 176 V192 M240 176 V192"/>
+  </g>
+  
+  <g class="scene__part scene__part--roof is-done">
+    <path class="scene__roof" d="M16 108 L152 28 L288 108 L288 122 L152 42 L16 122 Z"/>
+    <path class="scene__rib" d="M56 88 V102 M100 64 V78 M144 40 V54 M232 40 V54 M188 64 V78 M276 88 V102"/>
+  </g>
+  
+  <g class="scene__part scene__part--chimney is-done">
+    <path class="scene__chimney" d="M204 30 H232 V78 L204 62 Z"/>
+    <rect class="scene__cap" x="198" y="24" width="40" height="7" rx="2"/>
+  </g>
+  
+  <g class="scene__part scene__part--engineering is-done">
+    <rect class="scene__unit" x="276" y="182" width="36" height="34" rx="4"/>
+    <circle class="scene__fan" cx="294" cy="199" r="10"/>
+    <circle class="scene__lamp" cx="284" cy="189" r="2.5"/>
+    <path class="scene__pipe" d="M276 182 V172 H256"/>
+    <path class="scene__pipe" d="M26 112 V216"/>
+  </g>
+  
+  <g class="scene__part scene__part--finish is-done">
+    <rect class="scene__glass" x="72" y="128" width="52" height="44" rx="2"/>
+    <path class="scene__sash" d="M98 128 V172 M72 150 H124"/>
+    <rect class="scene__glass" x="180" y="128" width="52" height="44" rx="2"/>
+    <path class="scene__sash" d="M206 128 V172 M180 150 H232"/>
+    <rect class="scene__door" x="134" y="152" width="36" height="40" rx="2"/>
+    <path class="scene__threshold" d="M132 192 H172"/>
+    <circle class="scene__handle" cx="165" cy="172" r="2.5"/>
+  </g>
+  
+  <g class="scene__part scene__part--handover is-check">
+    <path class="scene__walk" d="M138 192 L132 216 H172 L166 192 Z"/>
+    <path class="scene__paver" d="M134 202 H170 M133 209 H171"/>
+  </g>
+  
+</svg></figure></div></body></html>
