@@ -289,7 +289,7 @@ def test_real_photos():
         priv = private_dir_name(DEMO_PASSWORD, token3)
         check("реальное фото попало в <img>",
               re.search(r'<img class="ph__img" src="' + re.escape(priv)
-                        + r'photos/visit16_1\.jpg"', html) is not None)
+                        + r'/photos/visit16_1\.jpg"', html) is not None)
         check("фото скопировано в закрытую папку",
               os.path.isfile(os.path.join(BUILD, token3,
                                           priv.replace("/", os.sep),

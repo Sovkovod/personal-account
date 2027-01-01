@@ -219,6 +219,35 @@
     if (input) input.focus();
   }
 
+  /* ---------- 0.5. Блокировка прокрутки под просмотрщиком ----------------- */
+  /* overflow:hidden на body не работает в Safari на iPhone: страница
+     под лайтбоксом продолжает ездить. Классический обход — зафиксировать
+     body и вернуть прокрутку на место при закрытии.
+
+     Держим это отдельными функциями, а не наблюдателем за class: лайтбокс
+     сам зовёт lockPage()/unlockPage(). Наблюдатель падал бы в средах без
+     MutationObserver и уносил за собой весь остальной boot(). */
+  var pageLocked = false;
+  var lockedY = 0;
+
+  function lockPage() {
+    if (pageLocked) return;
+    lockedY = window.scrollY || window.pageYOffset || 0;
+    document.body.style.position = "fixed";
+    document.body.style.top = -lockedY + "px";
+    document.body.style.width = "100%";
+    pageLocked = true;
+  }
+
+  function unlockPage() {
+    if (!pageLocked) return;
+    document.body.style.position = "";
+    document.body.style.top = "";
+    document.body.style.width = "";
+    pageLocked = false;
+    window.scrollTo(0, lockedY);
+  }
+
   /* ---------- 1. Фильтр дефектов -------------------------------------- */
   function initDefectFilter() {
     var wrap = document.querySelector("[data-defects]");
@@ -316,6 +345,7 @@
     var cap = box.querySelector("[data-lb-cap]");
     var current = 0;
     var lastFocus = null;
+    var openedByHistory = false;
 
     function show(index) {
       current = (index + items.length) % items.length;
@@ -330,13 +360,32 @@
       show(index);
       box.hidden = false;
       document.body.classList.add("is-locked");
+      lockPage();
+      // На телефоне «назад» — привычный способ закрыть полноэкранный
+      // просмотр. Кладём состояние в историю, чтобы жест не уводил
+      // со страницы целиком (иначе клиент теряет место, где читал).
+      openedByHistory = true;
+      try {
+        history.pushState({ lb: current }, "");
+      } catch (e) {
+        openedByHistory = false;
+      }
       box.querySelector("[data-lb-close]").focus();
     }
 
-    function close() {
+    function close(fromHistory) {
+      if (box.hidden) return;
       box.hidden = true;
       document.body.classList.remove("is-locked");
+      unlockPage();
       img.removeAttribute("src");
+      if (openedByHistory && !fromHistory) {
+        openedByHistory = false;
+        // Снимаем наше состояние: иначе следующий «назад» вернул бы
+        // пустой просмотрщик.
+        try { history.back(); } catch (e) {}
+      }
+      openedByHistory = false;
       if (lastFocus && lastFocus.focus) lastFocus.focus();
     }
 
@@ -356,11 +405,41 @@
       show(current + 1);
     });
 
+    // Свайп: на телефоне листать фото стрелками невозможно — их
+    // не видно под пальцем. Порог в 40 px отсекает случайные сдвиги
+    // при обычном тапе.
+    var startX = 0, startY = 0, tracking = false;
+    box.addEventListener("touchstart", function (e) {
+      if (e.touches.length !== 1) return;
+      var t = e.touches[0];
+      startX = t.clientX; startY = t.clientY;
+      tracking = true;
+    }, { passive: true });
+
+    box.addEventListener("touchend", function (e) {
+      if (!tracking) return;
+      tracking = false;
+      var t = e.changedTouches[0];
+      if (!t) return;
+      var dx = t.clientX - startX;
+      var dy = t.clientY - startY;
+      // Только явно горизонтальный жест: вертикальный — это прокрутка
+      // или попытка закрыть, их не перехватываем.
+      if (Math.abs(dx) < 40 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+      show(dx < 0 ? current + 1 : current - 1);
+    }, { passive: true });
+
     document.addEventListener("keydown", function (e) {
       if (box.hidden) return;
       if (e.key === "Escape") close();
       if (e.key === "ArrowLeft") show(current - 1);
       if (e.key === "ArrowRight") show(current + 1);
+    });
+
+    // «Назад» в браузере или системный жест Android закрывают просмотр,
+    // а не уводят со страницы.
+    window.addEventListener("popstate", function () {
+      if (!box.hidden) close(true);
     });
   }
 
@@ -432,20 +511,81 @@
       timer = window.setTimeout(function () {
         el.classList.remove("is-target");
       }, 2600);
+
+      // С телефона переход по якорю прилипает к самому верху — шапка
+      // накрывает карточку. Досдвигаем на высоту шапки.
+      var hdr = document.querySelector("[data-hdr]");
+      if (hdr) {
+        window.setTimeout(function () {
+          var top = el.getBoundingClientRect().top + window.scrollY
+                    - hdr.offsetHeight - 16;
+          if (top < window.scrollY) window.scrollTo({ top: top, behavior: "smooth" });
+        }, 60);
+      }
     }
 
     window.addEventListener("hashchange", flash);
     flash();
   }
 
+  /* ---------- 7. Блокировка прокрутки под просмотрщиком ------------------- */
+  /* Сама блокировка объявлена выше (lockPage/unlockPage): её вызывают
+     лайтбокс и карточки, которым нужен неподвижный фон. Здесь только
+     возврат прокрутки, если страницу покинули с открытым просмотрщиком. */
+  function initScrollLock() {
+    window.addEventListener("pagehide", function () {
+      // Без этого браузер восстановит страницу с зафиксированным body
+      // и клиент увидит её неподвижной после возврата из истории.
+      if (pageLocked) unlockPage();
+    });
+  }
+
+  /* ---------- 6. Сборка дома -------------------------------------------- */
+  /* Дом на экране «Готовность объекта» собирается снизу вверх — тем же
+     порядком, каким идёт стройка. Запускаем анимацию один раз, когда блок
+     подходит к экрану: если запустить её при загрузке, на телефоне клиент
+     её просто не увидит, потому что блок ниже сгиба.
+
+     Без IntersectionObserver (или если он уже прошёл) дом показывается
+     сразу собранным: анимация — украшение, а не условие видимости. */
+  function initHouseBuild() {
+    // Анимация живёт на общем предке: дом растёт на снимке, а легенда
+    // загорается вровень с ним, поэтому класс ставим контейнеру блока.
+    var block = document.querySelector("[data-house]");
+    if (!block) return;
+
+    function build() {
+      block.classList.add("is-built");
+    }
+
+    if (!("IntersectionObserver" in window)) {
+      build();
+      return;
+    }
+
+    var io = new IntersectionObserver(
+      function (entries) {
+        entries.forEach(function (entry) {
+          if (!entry.isIntersecting) return;
+          build();
+          io.disconnect();
+        });
+      },
+      { threshold: .25 }
+    );
+    io.observe(block);
+  }
+
   function boot() {
     initGate();
     initDefectFilter();
     initLazyImages();
+    initHouseBuild();
     initLightbox();
     initNavSpy();
     initHeader();
     initTargetFlash();
+    initScrollLock();
   }
 
   if (document.readyState === "loading") {

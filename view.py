@@ -333,9 +333,21 @@ def build_view(data: ObjectData) -> dict:
 
     # Схема-домик: слои дома, на которые встали этапы. Пустые слои
     # показываются приглушённо — клиент видит, что работа ещё впереди.
+    #
+    # Этапы «не применимо» на рисунок не встают: у заказчика в списке
+    # бывают «Геология» и «Проект», которые ведёт не подрядчик. Без
+    # этого фильтра фундамент на схеме доставался «Геологии» — она первая
+    # в списке и попадает под слово «геолог».
+    def pick(key: str):
+        matched = [s for s in stages if s["scheme_key"] == key]
+        return (next((s for s in matched if s["status_key"] != "na"), None)
+                or (matched[0] if matched else None))
+
     layers: dict[str, dict] = {}
     for key, _ in SCHEME_LAYERS:
-        stage = next((s for s in stages if s["scheme_key"] == key), None)
+        stage = pick(key)
+        if stage is not None and stage["status_key"] == "na":
+            stage = None
         layers[key] = {
             "key": key,
             "slug": stage["slug"] if stage else "",
@@ -344,7 +356,26 @@ def build_view(data: ObjectData) -> dict:
             "status_label": stage["status_label"] if stage else "Не начат",
             "percent": stage["percent"] if stage else 0,
             "linked": bool(stage),
+            "is_na": False,
         }
+
+    # Отделка и итоговая приёмка не имеют своего конструктивного слоя, но
+    # на рисунке дома им есть место: отделка — коробка дома, приёмка —
+    # готовый силуэт с ключами. Без этого два последних этапа выпадали из
+    # схемы, и дом выглядел достроенным раньше времени.
+    finish_stage = next(
+        (s for s in stages
+         if s["scheme_key"] == "" and any(w in (s["name"] or "").lower()
+                                          for w in ("отделк", "чистов", "внутрен"))),
+        None,
+    )
+    handover_stage = next(
+        (s for s in stages
+         if s["scheme_key"] == "" and any(w in (s["name"] or "").lower()
+                                          for w in ("приёмк", "приемк", "сдач",
+                                                    "ключ", "итогов"))),
+        None,
+    )
 
     # Отчёты: сначала разбираем каждый, потом раскладываем по этапам.
     visits_by_num: dict[int, dict] = {}
@@ -524,6 +555,46 @@ def build_view(data: ObjectData) -> dict:
         "stage_total": len(counted),
         "stages_done": sum(1 for s in counted if s.status_key == "done"),
         "scheme_layers": [layers[key] for key, _ in SCHEME_LAYERS],
+        # Схема на странице обращается к частям дома по имени, а не по
+        # порядку в кортеже: перестановка SCHEME_LAYERS не должна менять
+        # рисунок.
+        "house": {
+            **layers,
+            "finish": {
+                "slug": finish_stage["slug"] if finish_stage else "",
+                "name": finish_stage["name"] if finish_stage else "",
+                "status_key": finish_stage["status_key"] if finish_stage else "none",
+                "status_label": finish_stage["status_label"] if finish_stage else "Не начат",
+                "linked": bool(finish_stage),
+                "is_na": False,
+            },
+            "handover": {
+                "slug": handover_stage["slug"] if handover_stage else "",
+                "name": handover_stage["name"] if handover_stage else "",
+                "status_key": handover_stage["status_key"] if handover_stage else "none",
+                "status_label": handover_stage["status_label"] if handover_stage else "Не начат",
+                "linked": bool(handover_stage),
+            },
+            # Порядок обхода фотографии: снизу вверх, как строят. Нужен для
+            # ссылок поверх снимка — они идут в том же порядке, что и зоны,
+            # иначе клавиатура прыгает по картинке хаотично.
+            "parts": [
+                layer for layer in (
+                    layers["foundation"],
+                    layers["engineering"],
+                    layers["walls"],
+                    finish_stage and {
+                        "slug": finish_stage["slug"],
+                        "name": finish_stage["name"],
+                        "status_key": finish_stage["status_key"],
+                        "status_label": finish_stage["status_label"],
+                        "linked": True,
+                        "is_na": False,
+                    },
+                    layers["roof"],
+                ) if layer
+            ],
+        },
         "current": {
             "name": current.name if current else "—",
             "status_label": current.status_label if current else "",

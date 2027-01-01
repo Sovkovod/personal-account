@@ -1,0 +1,74 @@
+<!doctype html><html lang=ru><head><meta charset=utf-8>
+<link rel=stylesheet href=assets/style.css>
+<style>body{margin:0;padding:0;background:#FFFFFF}.wrap{width:928px;height:420px}</style>
+</head><body><div class=wrap><figure class="house">
+        <div class="house__frame">
+          <img class="house__photo" src="assets/house/house.webp" width="928" height="420"
+               alt="Дом на участке — фотография объекта">
+          <svg class="house__zones is-handover-none"
+               viewBox="0 0 928 420" role="group"
+               aria-label="Дом на фотографии: нажмите на часть, чтобы открыть её этап">
+            <!-- Обрезки по частям дома: тот же снимок, но цветной только
+                 внутри своей фигуры. Файл один и тот же — браузер берёт его
+                 из кеша, страница не тяжелеет. -->
+            <defs>
+              <clipPath id="hz-roof">
+                <path d="M0 205 L132 29 L289 0 H299 L794 45 L928 205 Z"/>
+              </clipPath>
+              <clipPath id="hz-walls">
+                <path d="M26 205 H901 V396 H26 Z"/>
+              </clipPath>
+              <clipPath id="hz-engineering">
+                <rect x="26" y="205" width="875" height="45"/>
+              </clipPath>
+              <clipPath id="hz-openings">
+                <rect x="44"  y="257" width="88" height="99"/>
+                <rect x="323" y="258" width="32" height="98"/>
+                <rect x="486" y="268" width="37" height="88"/>
+                <rect x="820" y="257" width="29" height="99"/>
+              </clipPath>
+              <clipPath id="hz-foundation">
+                <path d="M26 396 H901 V420 H26 Z"/>
+              </clipPath>
+            </defs>
+
+            <!-- кровля: скаты над линией карниза -->
+<a href="#stage-5" aria-label="Кровля — Не начат. Перейти к этапу">            <g class="house__zone house__zone--roof is-none" data-part="stage-5">
+              <image href="assets/house/house.webp" width="928" height="420"
+                     clip-path="url(#hz-roof)"/>
+            </g>
+</a>
+            <!-- стена: от карниза до цоколя -->
+<a href="#stage-4" aria-label="Несущие и ограждающие конструкции — В работе. Перейти к этапу">            <g class="house__zone house__zone--walls is-work" data-part="stage-4">
+              <image href="assets/house/house.webp" width="928" height="420"
+                     clip-path="url(#hz-walls)"/>
+            </g>
+</a>
+            <!-- инженерные сети: разводка идёт под перекрытием, выше окон.
+                 На снимке её не видно, поэтому полоса узкая: она отмечает
+                 уровень, на котором идут скрытые работы. -->
+<a href="#stage-6" aria-label="Инженерные сети — Не начат. Перейти к этапу">            <g class="house__zone house__zone--engineering is-none" data-part="stage-6">
+              <image href="assets/house/house.webp" width="928" height="420"
+                     clip-path="url(#hz-engineering)"/>
+            </g>
+</a>
+            <!-- проёмы: окна и входная группа, к ним привязана отделка -->
+<a href="#stage-7" aria-label="Отделка — Не начат. Перейти к этапу">            <g class="house__zone house__zone--openings is-none" data-part="stage-7">
+              <image href="assets/house/house.webp" width="928" height="420"
+                     clip-path="url(#hz-openings)"/>
+            </g>
+</a>
+            <!-- цоколь -->
+<a href="#stage-3" aria-label="Фундамент — Принят инженером. Перейти к этапу">            <g class="house__zone house__zone--foundation is-done" data-part="stage-3">
+              <image href="assets/house/house.webp" width="928" height="420"
+                     clip-path="url(#hz-foundation)"/>
+            </g>
+</a>
+            <!-- цветной контур приёмки: единственный «парадный» акцент,
+                 загорается, когда объект принят. Точки сняты с маски снимка. -->
+            <path class="house__silhouette"
+                  d="M289 0 H299 L794 45 L928 205 L901 207 V396 H883 V416 H858 V417
+                     H54 V419 H26 V204 H0 L132 29 L289 28 Z"/>
+          </svg>
+        </div>
+      </figure></div></body></html>
