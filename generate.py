@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import os
 import random
 import re
@@ -97,10 +98,21 @@ HOST_HTACCESS = """\
 # Кэширование статики: шрифты и стили меняются редко
 <IfModule mod_expires.c>
   ExpiresActive On
-  ExpiresByType text/css "access plus 7 days"
-  ExpiresByType application/javascript "access plus 7 days"
+  # Стили и скрипт кэшируются надолго, но ссылки в HTML содержат ?v=<хеш>
+  # (см. version_assets в generate.py): изменившийся файл получает новый
+  # адрес и приезжает клиенту сразу, а не через неделю.
+  ExpiresByType text/css "access plus 365 days"
+  ExpiresByType application/javascript "access plus 365 days"
   ExpiresByType font/woff2 "access plus 365 days"
   ExpiresByType image/jpeg "access plus 30 days"
+</IfModule>
+
+# HTML не кэшируем: страница пересобирается, и клиент должен видеть
+# свежие данные, а не вчерашнюю копию из кэша браузера.
+<IfModule mod_headers.c>
+  <FilesMatch "\\.html$">
+    Header always set Cache-Control "no-cache, must-revalidate"
+  </FilesMatch>
 </IfModule>
 
 # Никаких листингов каталогов: иначе закрытую папку с документами
@@ -123,6 +135,14 @@ HOST_HEADERS = """\
   X-Content-Type-Options: nosniff
   X-Frame-Options: SAMEORIGIN
   Referrer-Policy: no-referrer
+
+# Стили и скрипт можно кэшировать надолго: их адреса содержат ?v=<хеш>.
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+
+# HTML всегда проверяем заново, иначе клиент увидит старые данные.
+/*.html
+  Cache-Control: no-cache, must-revalidate
 """
 
 # Корневая страница сайта. GitHub Pages в настройках показывает адрес корня
@@ -258,6 +278,23 @@ def unused_assets(assets_src: Path, referenced: set[str]) -> list[str]:
     return unused
 
 
+def asset_versions() -> dict[str, str]:
+    """Короткие хеши стилей и скрипта — для ссылок вида style.css?v=ab12cd34.
+
+    Хостинг отдаёт статику с долгим кэшем (см. HOST_HTACCESS). Без метки
+    версии браузер клиента держал бы старый app.js неделю, и исправленная
+    страница до него бы не дошла. Хеш меняется вместе с файлом, поэтому
+    новый файл приезжает сразу, а неизменившийся остаётся в кэше.
+    """
+    out = {}
+    for name, rel in (("css", "style.css"), ("js", "app.js")):
+        path = TEMPLATE_DIR / "assets" / rel
+        if path.is_file():
+            digest = hashlib.sha256(path.read_bytes()).hexdigest()
+            out[name] = digest[:8]
+    return out
+
+
 def build_one(obj_dir: Path, *, quiet: bool = False) -> Path:
     from model import DataError, load_object
     from view import build_view
@@ -290,14 +327,43 @@ def build_one(obj_dir: Path, *, quiet: bool = False) -> Path:
         undefined=jinja2.StrictUndefined,
     )
     env.filters["date_ru"] = lambda v: v or ""
+    versions = asset_versions()
     try:
         template = env.get_template("index.html")
-        html = template.render(view=view, data=data)
+        content_html = template.render(view=view, data=data, v=versions)
     except jinja2.TemplateError as exc:
         print(err("\nОшибка в HTML-шаблоне: ") + str(exc), file=sys.stderr)
         print(dim("  Проверьте template/index.html — обычно это опечатка в теге "
                   "или отсутствующая переменная.\n"), file=sys.stderr)
         raise SystemExit(3)
+
+    # Кабинет закрыт паролем: страница собирается в два слоя. Сначала
+    # готовое содержимое целиком шифруется, потом оборачивается в оболочку
+    # с запросом пароля. В оболочке нет ни одной строки об объекте —
+    # без пароля содержимое не расшифровать (см. gate.py).
+    gated = bool(data.password)
+    if gated:
+        from gate import GATE_ROUNDS, encrypt
+        payload = encrypt(content_html, data.password, data.token)
+        try:
+            gate_template = env.get_template("gate.html")
+            html = gate_template.render(
+                payload=payload,
+                token=data.token,
+                rounds=GATE_ROUNDS,
+                company=data.company,
+                year=data.generated_at.year,
+                v=versions,
+            )
+        except jinja2.TemplateError as exc:
+            print(err("\nОшибка в оболочке template/gate.html: ") + str(exc),
+                  file=sys.stderr)
+            raise SystemExit(3)
+    else:
+        # Пароль не задан — страница публикуется как есть. Так остаются
+        # рабочими уже заведённые объекты, но оператору стоит сказать,
+        # что кабинет открыт любому, у кого есть ссылка.
+        html = content_html
 
     out_dir = BUILD_DIR / data.token
     if out_dir.exists():
@@ -327,21 +393,16 @@ def build_one(obj_dir: Path, *, quiet: bool = False) -> Path:
     dst_assets = out_dir / ASSETS_DIRNAME
     shutil.copytree(src_assets, dst_assets)
 
-    # Файлы объекта: фото и документы. Документы при включённом PIN
-    # кладём в закрытую папку с именем-хешем — в assets/ их быть не
-    # должно, иначе документ скачают по прямой ссылке, не зная PIN.
-    from pin import (
-        SENTINEL_BYTES, SENTINEL_NAME, private_dir_name,
-    )
+    # Файлы объекта: фото и документы. При включённом пароле всё уезжает
+    # в закрытую папку с именем-хешем (см. gate.py), и в assets/ их быть
+    # не должно: иначе фото и акт скачают по прямой ссылке, не зная
+    # пароля, — а ссылка на объект легко уходит дальше по пересылке.
+    from gate import private_dir_name
 
     private_sub = None
-    if data.pin_documents:
-        private_sub = private_dir_name(data.pin_documents, data.token)
+    if gated:
+        private_sub = private_dir_name(data.password, data.token)
         (out_dir / private_sub).mkdir(parents=True, exist_ok=True)
-        # Маячок: по нему браузер понимает, что PIN верный
-        (out_dir / private_sub / SENTINEL_NAME).write_bytes(SENTINEL_BYTES)
-        # В assets/ документы не копируем: только фото
-    doc_files = {doc.rel for doc in data.documents if doc.exists and doc.rel}
 
     copied = 0
     missing = 0
@@ -358,10 +419,10 @@ def build_one(obj_dir: Path, *, quiet: bool = False) -> Path:
             # Клиенту они на сайте не нужны, поэтому на хостинг не едут.
             if _is_service_file(rel):
                 continue
-            rel_str = rel.as_posix()
-            if private_sub and rel_str in doc_files:
-                # Документ уходит в закрытую папку, в assets/ — не попадает
-                dest = out_dir / private_sub / "docs" / rel
+            if private_sub:
+                # Всё содержимое — под закрытой папкой; в assets/ остаются
+                # только стили, скрипт и шрифты самой оболочки.
+                dest = out_dir / private_sub / rel
             else:
                 dest = dst_assets / rel
             dest.parent.mkdir(parents=True, exist_ok=True)
@@ -373,14 +434,24 @@ def build_one(obj_dir: Path, *, quiet: bool = False) -> Path:
         for p in v.photos:
             if not p.exists:
                 missing += 1
+    # Фото «до» и «после» у дефекта обязательны: без них замечание
+    # невозможно ни подтвердить, ни закрыть. Пропавший файл — не ошибка
+    # сборки, но оператор обязан об этом узнать.
+    no_before: list[str] = []
+    no_after: list[str] = []
     for d in data.defects:
-        for p in (d.photo_before, d.photo_after):
-            if p is not None and not p.exists:
-                missing += 1
-    for a in data.photo_albums:
-        for p in a.photos:
-            if not p.exists:
-                missing += 1
+        if d.hidden:
+            continue
+        if d.photo_before is None:
+            no_before.append(d.id)
+        elif not d.photo_before.exists:
+            missing += 1
+            no_before.append(d.id)
+        if d.photo_after is None:
+            no_after.append(d.id)
+        elif not d.photo_after.exists:
+            missing += 1
+            no_after.append(d.id)
     for doc in data.documents:
         # Считаем ровно то, что показывает страница: любой документ без
         # файла рисуется как «Файл готовится», указан путь в data.yaml или нет.
@@ -403,9 +474,26 @@ def build_one(obj_dir: Path, *, quiet: bool = False) -> Path:
               f"{dim('← заливать на хостинг как есть')}")
         if copied:
             print(f"    {dim('→')} скопировано файлов: {copied}")
+        if gated:
+            print(f"    {dim('→')} кабинет открывается по паролю "
+                  f"{dim('(в оболочке нет данных объекта)')}")
+        else:
+            print(f"    {warn('!')} пароль не задан: страница открывается "
+                  f"любому, у кого есть ссылка")
+            print(f"      {dim('добавьте в data.yaml строку password: «…» —')}")
+            print(f"      {dim('тогда данные объекта будут зашифрованы')}")
         if missing:
             print(f"    {warn('!')} плейсхолдеров вместо файлов: {missing} "
                   f"{dim('(это не ошибка, страница не сломается)')}")
+        if no_before or no_after:
+            print(f"    {warn('!')} у дефекта нужны фото «до» и «после» — "
+                  f"иначе замечание не подтвердить и не закрыть")
+            if no_before:
+                print(f"      {dim('·')} без фото «до»: "
+                      f"{', '.join(no_before)}")
+            if no_after:
+                print(f"      {dim('·')} без фото «после»: "
+                      f"{', '.join(no_after)}")
         if unused:
             print(f"    {warn('!')} файлов лежат без ссылки в data.yaml: "
                   f"{len(unused)}")
@@ -414,8 +502,8 @@ def build_one(obj_dir: Path, *, quiet: bool = False) -> Path:
             if len(unused) > 5:
                 print(f"      {dim('·')} и ещё {len(unused) - 5}")
             print(f"      {dim('Эти файлы скопированы, но на странице их не видно:')}")
-            print(f"      {dim('допишите их в data.yaml — photos в visits, defects')}")
-            print(f"      {dim('или photo_albums, PDF в documents.')}")
+            print(f"      {dim('допишите их в data.yaml — photos в visits и')}")
+            print(f"      {dim('defects, PDF в documents.')}")
 
     return out_dir
 
@@ -463,18 +551,34 @@ def check_one(obj_dir: Path) -> bool:
     print(f"  {ok('✓')} {bold(data.title)} — данные корректны")
     print(f"    этапов: {len(data.stages)} · выездов: {len(data.visits)} · "
           f"дефектов: {len(data.defects)} (открытых {len(data.open_defects)}) · "
-          f"альбомов: {len(data.photo_albums)} · документов: {len(data.documents)}")
+          f"документов: {len(data.documents)}")
 
     # предупреждения, не блокирующие генерацию
     if not data.visits:
         print(f"    {warn('!')} нет ни одного выезда — блок «Выезды» будет пустым")
-    if not data.photo_albums:
-        print(f"    {warn('!')} нет ни одного фотоальбома — "
-              f"блок «Фотоальбомы» будет пустым")
     if not data.documents:
         print(f"    {warn('!')} нет документов — блок «Документы» будет пустым")
+    if not data.password:
+        print(f"    {warn('!')} пароль не задан — кабинет откроется любому, "
+              f"у кого есть ссылка")
+        print(f"      {dim('добавьте в data.yaml: password: «пароль клиента»')}")
+    elif len(data.password) < 8:
+        print(f"    {warn('!')} короткий пароль — его легко подобрать перебором")
     if len(data.token) < 32:
         print(f"    {warn('!')} короткий токен")
+
+    # Фото «до» и «после» у каждого дефекта: без них замечание невозможно
+    # ни подтвердить, ни закрыть — это первое, что требует заказчик.
+    no_before = [d.id for d in data.visible_defects
+                 if d.photo_before is None or not d.photo_before.exists]
+    no_after = [d.id for d in data.visible_defects
+                if d.photo_after is None or not d.photo_after.exists]
+    if no_before or no_after:
+        print(f"    {warn('!')} у дефекта нужны фото «до» и «после»")
+        if no_before:
+            print(f"      {dim('·')} без фото «до»: {', '.join(no_before)}")
+        if no_after:
+            print(f"      {dim('·')} без фото «после»: {', '.join(no_after)}")
 
     unused = unused_assets(obj_dir / ASSETS_DIRNAME, data.referenced_assets())
     if unused:
@@ -484,7 +588,7 @@ def check_one(obj_dir: Path) -> bool:
         if len(unused) > 5:
             print(f"      {dim('·')} и ещё {len(unused) - 5}")
         print(f"      {dim('Файлы на месте, но на странице их не видно — допишите')}")
-        print(f"      {dim('фото в visits, defects или photo_albums, PDF в documents.')}")
+        print(f"      {dim('фото в visits и defects, PDF в documents.')}")
     return True
 
 

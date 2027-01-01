@@ -36,6 +36,21 @@ STAGE_STATUSES = {
     "в работе": "work",
     "приёмка": "check",
     "принят": "done",
+    # Этап, которого у объекта нет: геология на готовом проекте, проект
+    # от сторонней организации. Такой этап виден в списке серым, чтобы
+    # клиент понимал, что ничего не пропущено, но на процент готовности
+    # он не влияет — иначе «неприменимое» тянуло бы шкалу вниз.
+    "не применимо": "na",
+}
+
+# Подписи статусов этапа. «Принят» само по себе ничего не объясняет,
+# поэтому в подписи прямо сказано, кем и что принято.
+STAGE_STATUS_LABEL = {
+    "none": "Не начат",
+    "work": "В работе",
+    "check": "Идёт приёмка",
+    "done": "Принят инженером",
+    "na": "Не применимо",
 }
 
 # Цепочка статусов дефекта: порядок важен, по нему считается прогресс.
@@ -48,10 +63,12 @@ DEFECT_STATUS_LABEL = {
 }
 DEFECT_OPEN = {"найдено", "у бригады"}
 
+# Сметы здесь нет намеренно: смету на строительство составляет подрядчик,
+# а не технадзор. В кабинете лежат документы по надзору — договор на
+# технический надзор и акты приёмки этапов.
 DOC_TYPES = {
-    "договор": "Договор",
-    "смета": "Смета",
-    "акт": "Акт",
+    "договор": "Договор на технадзор",
+    "акт": "Акт приёмки этапа",
     "ведомость": "Дефектная ведомость",
     "проект": "Проект",
     "прочее": "Документ",
@@ -162,11 +179,16 @@ class Photo:
 @dataclass
 class Stage:
     name: str
-    status_key: str          # none | work | check | done
+    status_key: str          # none | work | check | done | na
     status_label: str
     planned: dt.date | None
     done: dt.date | None
     comment: str
+    # Смысловая нагрузка этапа: «что это и что мы проверяли». Список
+    # этапов сам по себе ничего не объясняет клиенту, поэтому у каждого
+    # этапа есть абзац detail и перечень проверенных пунктов checks.
+    detail: str = ""
+    checks: list[str] = field(default_factory=list)
     line: int | None = None
 
 
@@ -177,6 +199,14 @@ class Visit:
     stage: str
     summary: str
     photos: list[Photo] = field(default_factory=list)
+    # Номер отчёта. Оператор нумерует отчёты своим порядком, и он не
+    # обязан совпадать с номером выезда: «отчёт № 2» может быть по
+    # выезду № 14. Пусто — отчёт называется по номеру выезда.
+    report: str = ""
+    # Выезд, скрытый от клиента: внутренняя заметка инженера. В данные
+    # попадает, но на страницу не выводится — фото и выводы бывают
+    # черновыми, и клиенту их показывать рано.
+    hidden: bool = False
     line: int | None = None
 
     @property
@@ -188,22 +218,21 @@ class Visit:
         """
         return self.date > dt.date.today()
 
+    @property
+    def report_label(self) -> str:
+        return self.report or f"№ {self.num}"
+
 
 @dataclass
-class PhotoAlbum:
-    """Тематический фотоальбом: контроль качества, скрытые работы и т.п.
+class Messenger:
+    """Кнопка связи: Telegram, MAX, WhatsApp — что угодно.
 
-    Выезд отвечает на вопрос «когда приезжали», альбом — «что именно
-    снято». Одному выезду не подчиняется: армирование, гидроизоляция или
-    приёмка узла живут своей темой и собирают фото за весь объект.
-    Фотографий в альбоме сколько угодно — в отличие от дефекта, у
-    которого ровно два слота (до и после).
+    Список, а не одно поле: у клиента может быть удобнее один мессенджер,
+    у инженера — другой, и заставлять выбирать между ними не нужно.
     """
-    title: str
-    date: dt.date | None
-    stage: str
-    note: str
-    photos: list[Photo] = field(default_factory=list)
+    name: str
+    label: str
+    url: str
     line: int | None = None
 
 
@@ -224,9 +253,13 @@ class Defect:
     place: str
     description: str
     norm: str
-    deadline: dt.date | None
     photo_before: Photo | None
     photo_after: Photo | None
+    # Номер выезда, в отчёте которого дефект зафиксирован. Клиент видит
+    # «зафиксирован в отчёте № 2 от 11.12.2026» и может открыть сам отчёт.
+    visit: int | None = None
+    # Внутренняя заметка: дефект есть в данных, но клиенту не показывается.
+    hidden: bool = False
     history: list[DefectEvent] = field(default_factory=list)
     line: int | None = None
 
@@ -237,12 +270,6 @@ class Defect:
     @property
     def chain_index(self) -> int:
         return DEFECT_CHAIN.index(self.status_key)
-
-    @property
-    def is_overdue(self) -> bool:
-        if not self.is_open or not self.deadline:
-            return False
-        return self.deadline < dt.date.today()
 
 
 @dataclass
@@ -277,21 +304,30 @@ class ObjectData:
     engineer: str
     phone: str
     phone_href: str
-    chat: str
-    chat_label: str
     company: str
     stages: list[Stage]
     visits: list[Visit]
-    photo_albums: list[PhotoAlbum]
     defects: list[Defect]
     documents: list[Document]
     activity: list[ActivityItem]
     generated_at: dt.datetime
-    pin_documents: str | None = None
+    messengers: list[Messenger] = field(default_factory=list)
+    # Пароль на весь кабинет. Как и PIN документов, в разметку он не
+    # попадает: страница хранит только соль для проверки в браузере.
+    password: str | None = None
     theme: str = ""
     warnings: list[str] = field(default_factory=list)
 
     # ----- вычисляемые показатели -------------------------------------
+    @property
+    def counted_stages(self) -> list[Stage]:
+        """Этапы, которые учитываются в прогрессе.
+
+        «Не применимо» из расчёта выпадает: у объекта нет геологии или
+        проекта, и удерживать из-за этого шкалу готовности нельзя.
+        """
+        return [s for s in self.stages if s.status_key != "na"]
+
     @property
     def current_stage(self) -> Stage | None:
         """Этап, который идёт прямо сейчас: последний «в работе»/«приёмка»,
@@ -304,36 +340,52 @@ class ObjectData:
 
     @property
     def progress_percent(self) -> int:
-        if not self.stages:
+        counted = self.counted_stages
+        if not counted:
             return 0
         weights = {"none": 0.0, "work": 0.5, "check": 0.85, "done": 1.0}
-        total = sum(weights.get(s.status_key, 0.0) for s in self.stages)
-        return max(0, min(100, round(total / len(self.stages) * 100)))
+        total = sum(weights.get(s.status_key, 0.0) for s in counted)
+        return max(0, min(100, round(total / len(counted) * 100)))
+
+    @property
+    def visible_visits(self) -> list[Visit]:
+        """Выезды, которые показываются клиенту."""
+        return [v for v in self.visits if not v.hidden]
+
+    @property
+    def visible_defects(self) -> list[Defect]:
+        """Дефекты, которые показываются клиенту.
+
+        Внутренние заметки инженера остаются в данных: их видит оператор
+        в YAML, но клиенту они не нужны — по фото и формулировкам могут
+        возникнуть лишние вопросы.
+        """
+        return [d for d in self.defects if not d.hidden]
 
     @property
     def open_defects(self) -> list[Defect]:
-        return [d for d in self.defects if d.is_open]
+        return [d for d in self.visible_defects if d.is_open]
 
     @property
     def closed_defects(self) -> list[Defect]:
-        return [d for d in self.defects if not d.is_open]
+        return [d for d in self.visible_defects if not d.is_open]
 
     @property
     def next_visit(self) -> Visit | None:
         today = dt.date.today()
-        future = sorted((v for v in self.visits if v.date >= today),
+        future = sorted((v for v in self.visible_visits if v.date >= today),
                         key=lambda v: v.date)
         return future[0] if future else None
 
     @property
     def last_visit(self) -> Visit | None:
-        past = [v for v in self.visits if v.date <= dt.date.today()]
+        past = [v for v in self.visible_visits if v.date <= dt.date.today()]
         return max(past, key=lambda v: v.date) if past else None
 
     @property
     def done_visits(self) -> list[Visit]:
         """Выезды, по которым уже есть отчёт (дата не в будущем)."""
-        return [v for v in self.visits if v.date <= dt.date.today()]
+        return [v for v in self.visible_visits if v.date <= dt.date.today()]
 
     def referenced_assets(self) -> set[str]:
         """Пути внутри assets/, упомянутые в data.yaml.
@@ -347,8 +399,6 @@ class ObjectData:
         photos: list[Photo | None] = []
         for v in self.visits:
             photos.extend(v.photos)
-        for a in self.photo_albums:
-            photos.extend(a.photos)
         for d in self.defects:
             photos.extend((d.photo_before, d.photo_after))
         for p in photos:
@@ -380,6 +430,20 @@ def _text(mapping: dict, key: str, line: int | None, path: str,
     else:
         value = mapping.get(key)
     return str(value).strip() if value is not None else ""
+
+
+def _flag(mapping: dict, key: str) -> bool:
+    """Логическое поле YAML: hidden: true / да / 1.
+
+    YAML понимает true, yes и on, но оператор может написать и «да» —
+    ошибиться в таком поле не должно быть наказуемо.
+    """
+    value = mapping.get(key)
+    if isinstance(value, bool):
+        return value
+    if value is None:
+        return False
+    return str(value).strip().lower() in ("true", "yes", "on", "1", "да")
 
 
 def _resolve_asset(assets_dir, filename: str | None) -> tuple[str | None, bool]:
@@ -538,12 +602,53 @@ def load_object(data_path, assets_dir, source_label: str | None = None,
                      "object.contacts.engineer", issues, required=False)
     phone = _text(contacts, "phone", ln("object", "contacts", "phone"),
                   "object.contacts.phone", issues, required=False)
-    chat = _text(contacts, "chat", ln("object", "contacts", "chat"),
-                 "object.contacts.chat", issues, required=False)
-    chat_label = _text(contacts, "chat_label", ln("object", "contacts", "chat_label"),
-                       "object.contacts.chat_label", issues, required=False)
     company = _text(contacts, "company", ln("object", "contacts", "company"),
                     "object.contacts.company", issues, required=False)
+
+    # Мессенджеры: список кнопок связи. Раньше здесь было одно поле chat,
+    # и добавить второй мессенджер (например MAX рядом с Telegram) было
+    # нельзя — теперь кнопок сколько угодно.
+    messengers: list[Messenger] = []
+    msgs_raw = contacts.get("messengers")
+    if msgs_raw is None:
+        # Старый формат: chat + chat_label. Поддерживаем его, чтобы уже
+        # заведённые объекты не пришлось переписывать.
+        legacy_chat = _text(contacts, "chat", ln("object", "contacts", "chat"),
+                            "object.contacts.chat", issues, required=False)
+        if legacy_chat:
+            legacy_label = _text(contacts, "chat_label",
+                                 ln("object", "contacts", "chat_label"),
+                                 "object.contacts.chat_label",
+                                 issues, required=False)
+            messengers.append(Messenger(
+                name="Чат", label=legacy_label or "Написать инженеру",
+                url=legacy_chat, line=ln("object", "contacts", "chat")))
+    elif not isinstance(msgs_raw, list):
+        issues.append(Issue(ln("object", "contacts", "messengers"),
+                            "блок «messengers» должен быть списком кнопок"))
+    else:
+        for i, item in enumerate(msgs_raw):
+            base = ("object", "contacts", "messengers", str(i))
+            prefix = f"object.contacts.messengers[{i + 1}]"
+            if not isinstance(item, dict):
+                issues.append(Issue(ln(*base),
+                                    f"{prefix}: ожидается словарь "
+                                    "{name: …, label: …, url: …}"))
+                continue
+            m_name = _text(item, "name", ln(*base, "name"),
+                           f"{prefix}.name", issues)
+            m_label = _text(item, "label", ln(*base, "label"),
+                            f"{prefix}.label", issues, required=False)
+            m_url = _text(item, "url", ln(*base, "url"), f"{prefix}.url", issues)
+            if m_url and not re.match(r"^(https?://|tg://|mailto:|tel:)", m_url):
+                issues.append(Issue(
+                    ln(*base, "url"),
+                    f"{prefix}: ссылка «{m_url}» не похожа на адрес чата",
+                    "нужна полная ссылка, например https://t.me/имя"))
+            if m_name and m_url:
+                messengers.append(Messenger(
+                    name=m_name, label=m_label or f"Написать в {m_name}",
+                    url=m_url, line=ln(*base)))
 
     phone_href = ""
     if phone:
@@ -555,13 +660,17 @@ def load_object(data_path, assets_dir, source_label: str | None = None,
                 "нужен номер с кодом города или оператора"))
         phone_href = "tel:" + digits
 
-    pin_documents = _text(obj, "pin", ln("object", "pin"),
-                          "object.pin", issues, required=False)
-    if pin_documents and not re.fullmatch(r"\d{4,8}", pin_documents):
+    # Пароль на весь кабинет. В разметку он не попадает: страница хранит
+    # только соль и число итераций, а сам пароль проверяется в браузере
+    # (см. app.js). Пустое поле = кабинет открыт по ссылке.
+    password = _text(obj, "password", ln("object", "password"),
+                     "object.password", issues, required=False)
+    if password and len(password) < 4:
         issues.append(Issue(
-            ln("object", "pin"),
-            "PIN должен состоять из 4–8 цифр",
-            "либо уберите поле pin, если PIN не нужен"))
+            ln("object", "password"),
+            "пароль слишком короткий",
+            "нужно не менее 4 символов; либо уберите поле password, "
+            "если кабинет должен открываться по ссылке без пароля"))
 
     # --- stages -----------------------------------------------------------
     stages: list[Stage] = []
@@ -590,7 +699,8 @@ def load_object(data_path, assets_dir, source_label: str | None = None,
                 issues.append(Issue(
                     ln(*base, "status"),
                     f"{prefix}: статус «{st_raw}» не поддерживается",
-                    "допустимо: не начат | в работе | приёмка | принят"))
+                    "допустимо: не начат | в работе | приёмка | принят | "
+                    "не применимо"))
             else:
                 st_key = STAGE_STATUSES[k]
         planned = parse_date(item.get("planned"), ln(*base, "planned"),
@@ -599,6 +709,29 @@ def load_object(data_path, assets_dir, source_label: str | None = None,
                           f"{prefix}.done", issues, required=False)
         comment = _text(item, "comment", ln(*base, "comment"),
                         f"{prefix}.comment", issues, required=False)
+        detail = _text(item, "detail", ln(*base, "detail"),
+                       f"{prefix}.detail", issues, required=False)
+
+        checks: list[str] = []
+        checks_raw = item.get("checks")
+        if checks_raw:
+            if not isinstance(checks_raw, list):
+                issues.append(Issue(
+                    ln(*base, "checks"),
+                    f"{prefix}: «checks» должен быть списком пунктов"))
+            else:
+                for j, chk in enumerate(checks_raw):
+                    text = str(chk).strip() if chk is not None else ""
+                    if text:
+                        checks.append(text)
+
+        # У «не применимо» дат быть не должно: этап не выполнялся, и
+        # «план 12.02.2026» рядом с ним только путал бы клиента.
+        if st_key == "na" and (planned or done):
+            issues.append(Issue(
+                ln(*base, "status"),
+                f"{prefix}: этап помечен «не применимо», но у него указаны даты",
+                "уберите planned и done — этап к объекту не относится"))
         if st_key == "done" and done is None:
             issues.append(Issue(
                 ln(*base, "done"),
@@ -608,8 +741,9 @@ def load_object(data_path, assets_dir, source_label: str | None = None,
         stages.append(Stage(
             name=name or f"Этап {i + 1}",
             status_key=st_key or "none",
-            status_label=(st_raw.strip().capitalize() if st_raw else "Не начат"),
-            planned=planned, done=done, comment=comment, line=ln(*base)))
+            status_label=STAGE_STATUS_LABEL.get(st_key, "Не начат"),
+            planned=planned, done=done, comment=comment,
+            detail=detail, checks=checks, line=ln(*base)))
 
     # --- visits -----------------------------------------------------------
     visits: list[Visit] = []
@@ -654,6 +788,9 @@ def load_object(data_path, assets_dir, source_label: str | None = None,
                            f"{prefix}.stage", issues, required=False)
         summary = _text(item, "summary", ln(*base, "summary"),
                         f"{prefix}.summary", issues, required=False)
+        report = item.get("report")
+        report_text = "" if report is None else str(report).strip()
+        hidden = _flag(item, "hidden")
 
         photos = _parse_photos(item.get("photos") or [], assets_dir, base,
                                prefix, issues)
@@ -661,46 +798,9 @@ def load_object(data_path, assets_dir, source_label: str | None = None,
         if date is None:
             continue
         visits.append(Visit(num=num or 0, date=date, stage=stage_name,
-                            summary=summary, photos=photos, line=ln(*base)))
-
-    # --- photo_albums -----------------------------------------------------
-    # Тематические подборки фото: контроль качества, скрытые работы,
-    # приёмка узлов. В отличие от выезда, альбом отвечает не на вопрос
-    # «когда приезжали», а на вопрос «что именно снято».
-    photo_albums: list[PhotoAlbum] = []
-    albums_raw = root.get("photo_albums") or []
-    if not isinstance(albums_raw, list):
-        issues.append(Issue(ln("photo_albums"),
-                            "блок «photo_albums» должен быть списком"))
-        albums_raw = []
-    for i, item in enumerate(albums_raw):
-        base = ("photo_albums", str(i))
-        prefix = f"photo_albums[{i + 1}]"
-        if not isinstance(item, dict):
-            issues.append(Issue(ln(*base),
-                                f"{prefix}: альбом должен быть словарём"))
-            continue
-        # Имена с префиксом album_: title и date уже заняты данными самого
-        # объекта, и без префикса заголовок альбома подменял бы название
-        # объекта в собранной странице.
-        album_title = _text(item, "title", ln(*base, "title"),
-                            f"{prefix}.title", issues)
-        album_date = parse_date(item.get("date"), ln(*base, "date"),
-                                f"{prefix}.date", issues, required=False)
-        album_stage = _text(item, "stage", ln(*base, "stage"),
-                            f"{prefix}.stage", issues, required=False)
-        album_note = _text(item, "note", ln(*base, "note"),
-                           f"{prefix}.note", issues, required=False)
-        album_photos = _parse_photos(item.get("photos") or [], assets_dir, base,
-                                     prefix, issues)
-        if not album_photos:
-            issues.append(Issue(
-                ln(*base, "photos"),
-                f"{prefix}: в альбоме нет ни одной фотографии",
-                "добавьте список photos или уберите пустой альбом"))
-        photo_albums.append(PhotoAlbum(
-            title=album_title, date=album_date, stage=album_stage,
-            note=album_note, photos=album_photos, line=ln(*base)))
+                            summary=summary, photos=photos,
+                            report=report_text, hidden=hidden,
+                            line=ln(*base)))
 
     # --- defects ----------------------------------------------------------
     defects: list[Defect] = []
@@ -748,8 +848,6 @@ def load_object(data_path, assets_dir, source_label: str | None = None,
 
         found_date = parse_date(item.get("found_date"), ln(*base, "found_date"),
                                 f"{prefix}.found_date", issues)
-        deadline = parse_date(item.get("deadline"), ln(*base, "deadline"),
-                              f"{prefix}.deadline", issues, required=False)
         place = _text(item, "place", ln(*base, "place"),
                       f"{prefix}.place", issues)
         description = _text(item, "description", ln(*base, "description"),
@@ -758,6 +856,19 @@ def load_object(data_path, assets_dir, source_label: str | None = None,
                      f"{prefix}.norm", issues, required=False)
         stage_name = _text(item, "stage", ln(*base, "stage"),
                            f"{prefix}.stage", issues, required=False)
+        # В отчёте какого выезда зафиксирован дефект. Клиент видит номер
+        # отчёта и дату — по ним он находит сам выезд в разделе отчётов.
+        visit_raw = item.get("visit")
+        visit_num = None
+        if visit_raw is not None and str(visit_raw).strip() != "":
+            try:
+                visit_num = int(visit_raw)
+            except (TypeError, ValueError):
+                issues.append(Issue(
+                    ln(*base, "visit"),
+                    f"{prefix}: «visit» = «{visit_raw}» — не номер выезда",
+                    "укажите номер выезда целым числом, например 14"))
+        hidden = _flag(item, "hidden")
 
         # У дефекта ровно два слота, и подпись к каждому тоже настраивается:
         # photo_before: "photos/d09.jpg"
@@ -827,11 +938,9 @@ def load_object(data_path, assets_dir, source_label: str | None = None,
                 status_label=DEFECT_STATUS_LABEL["найдено"],
                 status_key="найдено"))
 
-        if found_date and deadline and deadline < found_date:
-            issues.append(Issue(
-                ln(*base, "deadline"),
-                f"{prefix}: дедлайн устранения раньше даты обнаружения",
-                "проверьте даты"))
+        # Дедлайна устранения на странице нет: клиенту он ничего не даёт,
+        # а инженеру сроки ставит договор. Даты в карточке называются
+        # по-человечески — «обнаружен», «устранён», «принят инженером».
 
         defects.append(Defect(
             id=did or f"D-{i + 1:02d}",
@@ -842,7 +951,8 @@ def load_object(data_path, assets_dir, source_label: str | None = None,
             place=place,
             description=description,
             norm=norm,
-            deadline=deadline,
+            visit=visit_num,
+            hidden=hidden,
             photo_before=photo_before,
             photo_after=photo_after,
             history=history,
@@ -931,17 +1041,15 @@ def load_object(data_path, assets_dir, source_label: str | None = None,
         engineer=engineer,
         phone=phone,
         phone_href=phone_href,
-        chat=chat,
-        chat_label=chat_label,
         company=company,
         stages=stages,
         visits=sorted(visits, key=lambda v: v.date, reverse=True),
-        photo_albums=photo_albums,
         defects=defects,
         documents=documents,
         activity=activity,
         generated_at=dt.datetime.now(),
-        pin_documents=pin_documents or None,
+        messengers=messengers,
+        password=password or None,
     )
     return data
 

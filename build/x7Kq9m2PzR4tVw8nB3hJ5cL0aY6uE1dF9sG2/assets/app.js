@@ -1,16 +1,223 @@
 /* Личный кабинет объекта — минимальный JS.
    Отвечает только за то, что нельзя сделать на CSS:
-     1) фильтр дефектов по статусу;
-     2) появление картинок по мере прокрутки (плюс лайтбокс);
-     3) подсветка активного раздела в меню;
-     4) PIN-запрос на раздел «Документы».
+     1) вход по паролю — расшифровка содержимого кабинета;
+     2) фильтр дефектов по статусу;
+     3) появление картинок по мере прокрутки (плюс лайтбокс);
+     4) подсветка активного раздела в меню;
+     5) подсветка карточки, к которой пришёл переход по ссылке.
 
-   Всё остальное — статичный HTML: страница читается и без этого файла. */
+   Всё остальное — статичный HTML. Раскрытие этапов, выездов и отчётов
+   сделано на <details>, поэтому работает и без этого файла. */
 (function () {
   "use strict";
 
   var root = document.documentElement;
   root.classList.add("js");
+
+  /* ---------- 0. Вход по паролю ----------------------------------------- */
+  /* Страница собрана в два слоя: оболочка с запросом пароля и содержимое,
+     зашифрованное целиком. Здесь содержимое расшифровывается.
+
+     Схема обязана совпадать с gate.py байт в байт:
+       ключ  = PBKDF2-HMAC-SHA256(пароль, соль=токен объекта, 200000, 32 байта)
+       enc   = HMAC-SHA256(ключ, "enc")     mac = HMAC-SHA256(ключ, "mac")
+       поток = HMAC-SHA256(enc, nonce || счётчик) по 32 байта
+       текст = шифр XOR поток
+       метка = HMAC-SHA256(mac, nonce || шифр)[:16]   (проверяется первой)
+
+     Пароль никуда не отправляется и нигде не сохраняется: проверка — это
+     и есть расшифровка. Не подошёл пароль — не сойдётся метка. */
+  var LABEL_ENC = "enc";
+  var LABEL_MAC = "mac";
+  var NONCE_LEN = 16;
+  var TAG_LEN = 16;
+
+  function utf8(text) {
+    return new TextEncoder().encode(text);
+  }
+
+  function fromBase64(text) {
+    var bin = atob(text.replace(/\s+/g, ""));
+    var out = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i += 1) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+
+  function concat(a, b) {
+    var out = new Uint8Array(a.length + b.length);
+    out.set(a, 0);
+    out.set(b, a.length);
+    return out;
+  }
+
+  function equalBytes(a, b) {
+    if (a.length !== b.length) return false;
+    var diff = 0;
+    for (var i = 0; i < a.length; i += 1) diff |= a[i] ^ b[i];
+    return diff === 0;
+  }
+
+  function pbkdf2(password, token, rounds) {
+    return crypto.subtle.importKey(
+      "raw", utf8(password), { name: "PBKDF2" }, false, ["deriveBits"]
+    ).then(function (base) {
+      return crypto.subtle.deriveBits(
+        {
+          name: "PBKDF2",
+          salt: utf8(token),
+          iterations: rounds,
+          hash: "SHA-256"
+        },
+        base,
+        256
+      );
+    });
+  }
+
+  function hmacKey(raw) {
+    return crypto.subtle.importKey(
+      "raw", raw, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]
+    );
+  }
+
+  function sign(key, data) {
+    return crypto.subtle.sign("HMAC", key, data).then(function (buf) {
+      return new Uint8Array(buf);
+    });
+  }
+
+  /* Подключ для отдельной задачи: один ключ на шифр и на метку — плохая
+     привычка, поэтому каждый получает свой. Возвращаются сырые байты —
+     ровно то, что считает subkey() в gate.py; ключом HMAC их делает
+     вызывающий. */
+  function subkey(key, label) {
+    return hmacKey(key).then(function (k) {
+      return sign(k, utf8(label));
+    });
+  }
+
+  function decrypt(payload, password, token, rounds) {
+    var raw = fromBase64(payload);
+    if (raw.length < NONCE_LEN + TAG_LEN + 1) {
+      return Promise.reject(new Error("empty"));
+    }
+    var nonce = raw.subarray(0, NONCE_LEN);
+    var tag = raw.subarray(raw.length - TAG_LEN);
+    var cipher = raw.subarray(NONCE_LEN, raw.length - TAG_LEN);
+
+    return pbkdf2(password, token, rounds).then(function (keyBytes) {
+      var key = new Uint8Array(keyBytes);
+      return Promise.all([subkey(key, LABEL_ENC), subkey(key, LABEL_MAC)])
+        .then(function (raw) {
+          return Promise.all([hmacKey(raw[0]), hmacKey(raw[1])]);
+        })
+        .then(function (keys) {
+          var encKey = keys[0];
+          var macKey = keys[1];
+
+          // Сначала подлинность: расшифровывать подделанное незачем.
+          return sign(macKey, concat(nonce, cipher)).then(function (mac) {
+            if (!equalBytes(mac.subarray(0, TAG_LEN), tag)) {
+              throw new Error("wrong-password");
+            }
+
+            // Гамма: HMAC(enc, nonce || счётчик), по 32 байта на блок.
+            var blocks = Math.ceil(cipher.length / 32);
+            var jobs = [];
+            for (var i = 0; i < blocks; i += 1) {
+              var counter = new Uint8Array(4);
+              counter[0] = (i >>> 24) & 255;
+              counter[1] = (i >>> 16) & 255;
+              counter[2] = (i >>> 8) & 255;
+              counter[3] = i & 255;
+              jobs.push(sign(encKey, concat(nonce, counter)));
+            }
+            return Promise.all(jobs).then(function (parts) {
+              var stream = new Uint8Array(blocks * 32);
+              parts.forEach(function (part, n) {
+                stream.set(part, n * 32);
+              });
+              var plain = new Uint8Array(cipher.length);
+              for (var j = 0; j < cipher.length; j += 1) {
+                plain[j] = cipher[j] ^ stream[j];
+              }
+              return new TextDecoder().decode(plain);
+            });
+          });
+        });
+    });
+  }
+
+  function initGate() {
+    var gate = document.querySelector("[data-gate]");
+    var form = document.querySelector("[data-gate-form]");
+    var payloadEl = document.getElementById("gate-payload");
+    if (!gate || !form || !payloadEl) return;
+
+    var input = document.getElementById("gate-input");
+    var error = document.querySelector("[data-gate-error]");
+    var button = form.querySelector("button");
+    var payload = payloadEl.textContent.trim();
+    var token = payloadEl.getAttribute("data-token") || "";
+    var rounds = parseInt(payloadEl.getAttribute("data-rounds"), 10) || 200000;
+
+    function fail(message) {
+      if (error) {
+        error.textContent = message;
+        error.hidden = false;
+      }
+      if (input) {
+        input.value = "";
+        input.focus();
+      }
+    }
+
+    function busy(state) {
+      if (!button) return;
+      button.disabled = state;
+      button.textContent = state ? "Открываем…" : "Открыть кабинет";
+    }
+
+    // crypto.subtle есть только в защищённом контексте. По http:// он
+    // отсутствует — тогда пароль проверить нечем, и об этом надо сказать
+    // прямо, иначе клиент решит, что пароль неверный.
+    if (!window.crypto || !crypto.subtle) {
+      if (input) input.disabled = true;
+      if (button) button.disabled = true;
+      if (error) {
+        error.textContent = "Страница открыта по незащищённому адресу. " +
+          "Откройте ссылку вида https://… — иначе кабинет не открыть.";
+        error.hidden = false;
+      }
+      return;
+    }
+
+    form.addEventListener("submit", function (event) {
+      event.preventDefault();
+      var password = input ? input.value : "";
+      if (!password) {
+        fail("Введите пароль.");
+        return;
+      }
+      if (error) error.hidden = true;
+      busy(true);
+
+      decrypt(payload, password, token, rounds).then(function (html) {
+        // Содержимое — целая страница. Заменяем документ целиком: так
+        // относительные ссылки на фото и документы остаются рабочими.
+        document.open();
+        document.write(html);
+        document.close();
+      }).catch(function (err) {
+        busy(false);
+        fail(err && err.message === "wrong-password"
+          ? "Неверный пароль. Проверьте раскладку и попробуйте снова."
+          : "Не удалось открыть кабинет. Обновите страницу и попробуйте ещё раз.");
+      });
+    });
+
+    if (input) input.focus();
+  }
 
   /* ---------- 1. Фильтр дефектов -------------------------------------- */
   function initDefectFilter() {
@@ -55,11 +262,10 @@
       });
     });
 
-    // Ссылки из плитки «открытые дефекты» сразу включают нужный фильтр.
-    document.querySelectorAll("[data-filter-jump]").forEach(function (link) {
-      link.addEventListener("click", function () {
-        apply(link.getAttribute("data-filter-jump"));
-      });
+    // Переход из плитки «Актуальные дефекты»: снимаем фильтр, иначе
+    // карточка, к которой ведёт ссылка, может оказаться скрытой.
+    document.querySelectorAll("[data-tile-jump]").forEach(function (link) {
+      link.addEventListener("click", function () { apply("all"); });
     });
 
     apply("all");
@@ -201,108 +407,45 @@
     window.addEventListener("scroll", onScroll, { passive: true });
   }
 
-  /* ---------- 6. PIN на документы ---------------------------------------- */
-  /* PIN в разметке не хранится. Из него и токена объекта выводится имя
-     папки, где лежат файлы документов: PBKDF2(PIN, соль=токен).
-     Совпадает с private_dir_name() в pin.py — поэтому после перегенерации
-     с другим PIN старая ссылка перестаёт открывать документы.
-     Проверка «верный ли PIN» — загрузка картинки-маячка из этой папки:
-     fetch на file:// не работает, а Image работает везде. */
-  function pbkdf2Hex(pin, token, rounds) {
-    var enc = new TextEncoder();
-    return crypto.subtle.importKey(
-      "raw", enc.encode(pin), { name: "PBKDF2" }, false, ["deriveBits"]
-    ).then(function (key) {
-      return crypto.subtle.deriveBits(
-        { name: "PBKDF2", salt: enc.encode(token),
-          iterations: rounds, hash: "SHA-256" },
-        key, 128
-      );
-    }).then(function (bits) {
-      return Array.from(new Uint8Array(bits))
-        .map(function (b) { return b.toString(16).padStart(2, "0"); })
-        .join("");
-    });
-  }
+  /* ---------- 6. Подсветка цели перехода --------------------------------- */
+  /* Клиент приходит к дефекту или отчёту по ссылке из ленты активности.
+     Без подсветки непонятно, куда именно он попал. */
+  function initTargetFlash() {
+    var timer = null;
 
-  function probeImage(url) {
-    return new Promise(function (resolve) {
-      var im = new Image();
-      im.onload = function () { resolve(true); };
-      im.onerror = function () { resolve(false); };
-      im.src = url;
-    });
-  }
+    function flash() {
+      var id = window.location.hash.slice(1);
+      if (!id) return;
+      var el = document.getElementById(id);
+      if (!el) return;
 
-  function initPinGate() {
-    var gate = document.querySelector("[data-doc-gate]");
-    var body = document.querySelector("[data-doc-body]");
-    var form = document.querySelector("[data-pin-form]");
-    if (!gate || !body || !form) return;
+      // Карточка может лежать внутри закрытого <details> — раскрываем
+      // все родительские, иначе подсветить нечего.
+      var node = el;
+      while (node) {
+        if (node.tagName === "DETAILS") node.open = true;
+        node = node.parentElement;
+      }
 
-    var token = gate.getAttribute("data-token") || "";
-    var rounds = parseInt(gate.getAttribute("data-rounds"), 10) || 200000;
-    if (!token) { // PIN не настроен — показываем документы сразу
-      gate.hidden = true;
-      body.hidden = false;
-      return;
+      el.classList.add("is-target");
+      if (timer) window.clearTimeout(timer);
+      timer = window.setTimeout(function () {
+        el.classList.remove("is-target");
+      }, 2600);
     }
 
-    var input = form.querySelector("input");
-    var error = gate.querySelector("[data-pin-error]");
-    var links = Array.prototype.slice.call(
-      document.querySelectorAll("[data-doc-link]"));
-
-    function reveal(hex) {
-      var base = "z/" + hex + "/docs/";
-      links.forEach(function (a) {
-        var name = a.getAttribute("data-filename");
-        if (name) {
-          a.setAttribute("href", base + name);
-          a.hidden = false;
-        }
-      });
-      gate.hidden = true;
-      body.hidden = false;
-      if (error) error.hidden = true;
-      body.setAttribute("tabindex", "-1");
-      body.focus({ preventScroll: true });
-    }
-
-    function fail() {
-      if (error) error.hidden = false;
-      input.value = "";
-      input.focus();
-    }
-
-    function submit() {
-      var pin = input.value.trim();
-      if (!/^\d{4,8}$/.test(pin)) { fail(); return; }
-      pbkdf2Hex(pin, token, rounds).then(function (hex) {
-        return probeImage("z/" + hex + "/p.png").then(function (ok) {
-          if (ok) reveal(hex); else fail();
-        });
-      }).catch(function () {
-        if (error) {
-          error.textContent = "Не удалось проверить PIN в этом браузере.";
-          error.hidden = false;
-        }
-      });
-    }
-
-    form.addEventListener("submit", function (e) {
-      e.preventDefault();
-      submit();
-    });
+    window.addEventListener("hashchange", flash);
+    flash();
   }
 
   function boot() {
+    initGate();
     initDefectFilter();
     initLazyImages();
     initLightbox();
     initNavSpy();
     initHeader();
-    initPinGate();
+    initTargetFlash();
   }
 
   if (document.readyState === "loading") {

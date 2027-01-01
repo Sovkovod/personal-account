@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Личный кабинет объекта</title>
+<meta name="description" content="Приватная страница объекта. Доступ по паролю.">
+
+<!-- Приватность: страница не индексируется и не попадает в архивы -->
+<meta name="robots" content="noindex, nofollow, noarchive, nosnippet, noimageindex">
+<meta name="googlebot" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="format-detection" content="telephone=no">
+
+<meta name="theme-color" content="#1E3A2B">
+<meta name="color-scheme" content="light">
+
+<link rel="canonical" href="./">
+
+<link rel="preload" href="assets/fonts/onest-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="assets/fonts/onest-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="assets/style.css?v={{ v.css }}">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231E3A2B'/%3E%3Cpath d='M8 21V13l8-5 8 5v8' stroke='%23F1F0EE' stroke-width='2' fill='none' stroke-linejoin='round'/%3E%3Cpath d='M13 22v-5h6v5' stroke='%23D97B3F' stroke-width='2' fill='none'/%3E%3C/svg%3E">
+</head>
+<body class="gate-body">
+
+<!--
+  Оболочка кабинета. Здесь нет ни одной строки об объекте: только запрос
+  пароля и зашифрованный блок. Без пароля содержимое не расшифровать —
+  ключ выводится из пароля и токена объекта 200 000 итерациями PBKDF2
+  (см. gate.py и assets/app.js).
+-->
+<main class="gate" id="gate" data-gate>
+  <div class="gate__box">
+    <span class="gate__mark">{{ company or "Технадзор" }}</span>
+    <h1 class="gate__title">Личный кабинет объекта</h1>
+    <p class="gate__text">
+      Страница закрыта паролем. Пароль выдаётся отдельно от ссылки&nbsp;—
+      попросите его у своего инженера технадзора.
+    </p>
+
+    <form class="gate__form" data-gate-form novalidate>
+      <label class="vh" for="gate-input">Пароль</label>
+      <input class="input gate__input" id="gate-input" name="password"
+             type="password" autocomplete="current-password"
+             placeholder="Пароль" autocapitalize="off" spellcheck="false">
+      <button class="btn gate__btn" type="submit">Открыть кабинет</button>
+    </form>
+
+    <p class="gate__err" data-gate-error hidden></p>
+
+    <p class="gate__hint">
+      Данные объекта конфиденциальны. Пожалуйста, не пересылайте ссылку
+      и пароль третьим лицам.
+    </p>
+  </div>
+
+  <p class="gate__foot">
+    © {{ year }} {{ company or "Технадзор" }} · страница закрыта от поисковых систем
+  </p>
+</main>
+
+<!-- Зашифрованное содержимое кабинета. Расшифровывается в браузере. -->
+<script id="gate-payload" type="application/octet-stream"
+        data-token="{{ token }}" data-rounds="{{ rounds }}">{{ payload }}</script>
+
+<script src="assets/app.js?v={{ v.js }}" defer></script>
+</body>
+</html>

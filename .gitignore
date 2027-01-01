@@ -15,5 +15,9 @@ __pycache__/
 tmp-tests/
 .tmp/
 
+# Отладочный вывод tools/gate-check.js: расшифрованная страница нужна
+# только для сверки с Python и в репозиторий не идёт.
+build/decrypted-js.html
+
 # ВАЖНО: build/ и docs/ НЕ игнорируются.
 # docs/ — это дерево публикации GitHub Pages, его нужно коммитить.

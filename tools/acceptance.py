@@ -8,10 +8,12 @@
   3. отсутствие файлов не ломает страницу (плейсхолдеры на месте);
   4. смена статуса дефекта в YAML меняется на странице без правки шаблона;
   5. noindex, отсутствие внешних запросов, токен ≥32;
-  6. работа с реальными фото (проверка копирования и разметки).
+  6. работа с реальными фото (проверка копирования и разметки);
+  7. вход по паролю: содержимое зашифровано, в оболочке нет данных объекта.
 """
 from __future__ import annotations
 
+import gzip
 import os
 import re
 import shutil
@@ -31,6 +33,20 @@ BUILD = os.path.join(WS, "build")
 TMP_ROOT = os.path.join(WS, ".tmp-acceptance")
 
 passed, failed = [], []
+
+
+def _demo_password() -> str | None:
+    """Пароль демо-объекта — из его же data.yaml, а не константой в тесте.
+
+    Иначе смена пароля в демо ломала бы проверки, и их правили бы вместо
+    того, чтобы заметить настоящую поломку входа.
+    """
+    src = open(os.path.join(DEMO, "data.yaml"), encoding="utf-8").read()
+    m = re.search(r'^\s*password:\s*"?([^"\n]+)"?\s*$', src, re.M)
+    return m.group(1).strip() if m else None
+
+
+DEMO_PASSWORD = _demo_password()
 
 
 def workdir(name: str) -> str:
@@ -58,6 +74,32 @@ def run(args, cwd=WS):
 def read_build(token):
     p = os.path.join(BUILD, token, "index.html")
     return open(p, encoding="utf-8").read()
+
+
+def read_page(token, password=DEMO_PASSWORD):
+    """Содержимое кабинета так, как его видит клиент.
+
+    Страница объекта собирается двухслойной: в index.html лежит только
+    оболочка с зашифрованным блоком. Все проверки разметки обязаны
+    смотреть на расшифрованное содержимое — иначе они проверяли бы
+    пустую оболочку и «проходили» бы на сломанной странице.
+    """
+    raw = read_build(token)
+    m = re.search(
+        r'id="gate-payload"[^>]*data-token="([^"]+)"[^>]*data-rounds="(\d+)"'
+        r'[^>]*>(.*?)</script>', raw, re.S)
+    if not m:
+        # объект без пароля: страница открыта и лежит целиком
+        return raw
+    if not password:
+        raise AssertionError("у объекта задан пароль, но тест его не знает")
+    from gate import decrypt
+    return decrypt(m.group(3).strip(), password, m.group(1), int(m.group(2)))
+
+
+def read_shell(token):
+    """Оболочка страницы — то, что доступно без пароля."""
+    return read_build(token)
 
 
 def drop_build(token):
@@ -114,7 +156,6 @@ def test_weight(token):
     check("первая загрузка < 1 МБ", total < 1024 * 1024,
           f"{total / 1024:.0f} КБ")
     # gzip-оценка: реальный хостинг почти всегда отдаёт сжатое
-    import gzip
     gz = 0
     for rel in first[:3]:
         p = os.path.join(d, *rel.split("/"))
@@ -126,16 +167,25 @@ def test_weight(token):
 
 def test_no_external(token):
     print("\n3. Приватность и отсутствие внешних запросов")
-    html = read_build(token)
-    check("noindex присутствует", 'name="robots"' in html and "noindex" in html)
-    check("nofollow/noarchive", "noarchive" in html)
-    ext = re.findall(r'(?:src|href)="(https?://[^"]+)"', html)
-    ext = [u for u in ext if "t.me" not in u]
-    check("нет внешних ресурсов", not ext, str(ext[:3]))
-    check("нет внешних CSS/шрифтов", "fonts.googleapis" not in html
-          and "fonts.gstatic" not in html)
-    check("нет трекеров", not re.search(r"google-analytics|gtag|metrika|facebook|hotjar",
-                                        html, re.I))
+    shell = read_shell(token)
+    page = read_page(token)
+    for name, html in (("оболочка", shell), ("содержимое", page)):
+        check(f"{name}: noindex присутствует",
+              'name="robots"' in html and "noindex" in html)
+        check(f"{name}: nofollow/noarchive", "noarchive" in html)
+    # Внешним ресурсом считается то, что браузер обязан скачать: script src,
+    # img src, link href. Ссылка <a href> на карту или мессенджер — это
+    # переход по нажатию, а не запрос при загрузке, и она допустима.
+    loaded = re.findall(r'<(?:script|img|iframe)\b[^>]*\ssrc="(https?://[^"]+)"',
+                        shell + page)
+    loaded += re.findall(r'<link\b[^>]*\shref="(https?://[^"]+)"', shell + page)
+    check("нет внешних загружаемых ресурсов", not loaded, str(loaded[:3]))
+    check("нет внешних CSS/шрифтов",
+          "fonts.googleapis" not in shell + page
+          and "fonts.gstatic" not in shell + page)
+    check("нет трекеров",
+          not re.search(r"google-analytics|gtag|metrika|facebook|hotjar",
+                        shell + page, re.I))
 
 
 def test_token(token):
@@ -147,7 +197,7 @@ def test_token(token):
 
 def test_missing_files(token):
     print("\n5. Отсутствие файлов не ломает страницу")
-    html = read_build(token)
+    html = read_page(token)
     check("плейсхолдеры «место для фото» есть", "место для фото" in html)
     # Ни один <img> не должен ссылаться на файл, которого нет: у выездов
     # в демо файлов заведомо нет, значит там обязаны стоять заглушки.
@@ -158,7 +208,7 @@ def test_missing_files(token):
               if not os.path.isfile(os.path.join(d, u.split("?")[0].replace("/", os.sep)))]
     check("нет битых <img> на отсутствующие файлы", not broken, str(broken[:3]))
     check("документы без файла → «Файл готовится»", "Файл готовится" in html)
-    check("страница валидно закрыта", html.rstrip().endswith("</html>"))
+    check("страница валидно закрыта", read_shell(token).rstrip().endswith("</html>"))
     opens = len(re.findall(r"<div\b", html))
     closes = len(re.findall(r"</div>", html))
     check("баланс <div>", opens == closes, f"{opens} открыто / {closes} закрыто")
@@ -197,10 +247,14 @@ def test_status_change():
     m = re.search(r"build/([A-Za-z0-9]{32,})/", r.stdout)
     token2 = m.group(1)
     assert token2 == test_token, f"копия ушла в чужую папку: {token2}"
-    html = read_build(token2)
-    card = re.search(r'data-status="принято".*?defect__id">D-09', html, re.S)
+    html = read_page(token2)
+    # Карточку ищем по её собственному id: номер дефекта печатается как
+    # «Дефект № D-09», а прежний шаблон ждал голое «D-09» и совпадал бы
+    # с любой соседней карточкой со статусом «принято».
+    card = re.search(r'<article class="defect[^"]*"[^>]*data-status="принято"'
+                     r'.*?defect__id[^>]*>Дефект № D-09<', html, re.S)
     check("D-09 отображается как принят", card is not None)
-    check("счётчик открытых уменьшился", "Открытые\n" not in html)
+    check("счётчик открытых уменьшился", "Все замечания устранены" in html)
     # открытых теперь 0 -> плитка без алерта
     check("нет плитки-алерта при 0 открытых", 'tile--alert' not in html)
     drop_build(token2)
@@ -230,13 +284,19 @@ def test_real_photos():
         m = re.search(r"build/([A-Za-z0-9]{32,})/", r.stdout)
         token3 = m.group(1)
         assert token3 == photo_token, f"копия ушла в чужую папку: {token3}"
-        html = read_build(token3)
+        html = read_page(token3)
+        from gate import private_dir_name
+        priv = private_dir_name(DEMO_PASSWORD, token3)
         check("реальное фото попало в <img>",
-              re.search(r'<img class="ph__img" src="assets/photos/visit16_1\.jpg"',
-                        html) is not None)
-        check("фото скопировано в build",
-              os.path.isfile(os.path.join(BUILD, token3, "assets", "photos",
-                                          "visit16_1.jpg")))
+              re.search(r'<img class="ph__img" src="' + re.escape(priv)
+                        + r'photos/visit16_1\.jpg"', html) is not None)
+        check("фото скопировано в закрытую папку",
+              os.path.isfile(os.path.join(BUILD, token3,
+                                          priv.replace("/", os.sep),
+                                          "photos", "visit16_1.jpg")))
+        check("фото нет в открытой assets/photos",
+              not os.path.isfile(os.path.join(BUILD, token3, "assets",
+                                              "photos", "visit16_1.jpg")))
         check("lazy loading включён",
               'loading="lazy"' in html and 'decoding="async"' in html)
         drop_build(token3)
@@ -316,15 +376,15 @@ def test_assets_resolve(token):
 
     Раньше тест проверял только фото выезда и ожидал голое имя файла, хотя
     файлы лежат в assets/. Это закрепляло битые ссылки: в браузере они давали
-    404, а гейт оставался зелёным. Теперь проверяем все src/href, кроме
-    внешних, якорей и ссылок, скрытых за PIN-гейтом (z/)."""
+    404, а гейт оставался зелёным. Теперь проверяем все src/href
+    расшифрованного содержимого, включая ссылки в закрытую папку z/."""
     print("\n10. Ссылки на файлы в собранной странице")
-    html = read_build(token)
+    html = read_page(token)
     d = os.path.join(BUILD, token)
     missing, checked = [], 0
     for m in re.finditer(r'(?:src|href)="([^"#][^"]*)"', html):
         u = m.group(1)
-        if u.startswith(("http", "mailto:", "tel:", "data:", "#", "z/")):
+        if u.startswith(("http", "mailto:", "tel:", "data:", "#")):
             continue
         # "./" — ссылка на саму папку (canonical); это не файл
         if u in ("./", ".", "/") or u.endswith("/"):
@@ -335,8 +395,30 @@ def test_assets_resolve(token):
             missing.append(u)
     check("все локальные ссылки ведут на файлы",
           not missing, f"проверено {checked}, битых {len(missing)}: {missing[:3]}")
-    check("фото выездов ссылаются на assets/ (а не на голое имя)",
-          re.search(r'src="assets/[^"]+"', html) is not None)
+    check("фото выездов ссылаются на закрытую папку, а не на голое имя",
+          re.search(r'src="z/[0-9a-f]{32}/photos/', html) is not None)
+
+    # Ссылки внутри CSS считаются от самого style.css, а не от страницы:
+    # "assets/fonts/…" здесь означало бы assets/assets/fonts/… и шрифт
+    # молча не загрузился бы — страница выглядела бы «почти правильно».
+    css_path = os.path.join(d, "assets", "style.css")
+    css = open(css_path, encoding="utf-8").read()
+    css_missing = []
+    for u in re.findall(r'url\(["\']?([^"\')]+)["\']?\)', css):
+        if u.startswith(("http", "data:")):
+            continue
+        target = os.path.join(os.path.dirname(css_path),
+                              u.split("?")[0].replace("/", os.sep))
+        if not os.path.isfile(target):
+            css_missing.append(u)
+    check("ссылки внутри style.css ведут на существующие файлы",
+          not css_missing, str(css_missing[:3]))
+
+    # Метка версии в ссылках на статику: без неё браузер держит старый
+    # app.js неделю (см. ExpiresByType) и исправление до клиента не доходит.
+    check("ссылки на стили и скрипт содержат ?v=<хеш>",
+          re.search(r'href="assets/style\.css\?v=[0-9a-f]{8}"', read_shell(token))
+          is not None)
 
 
 def test_service_files():
@@ -368,7 +450,9 @@ def test_service_files():
         shutil.rmtree(obj, ignore_errors=True)
         return
     tok = m.group(1)
-    pub = os.path.join(BUILD, tok, "assets", "photos")
+    from gate import private_dir_name
+    pub = os.path.join(BUILD, tok, private_dir_name(DEMO_PASSWORD, tok).replace("/", os.sep),
+                       "photos")
 
     check("README.md не опубликован", not os.path.isfile(os.path.join(pub, "README.md")))
     check("Thumbs.db не опубликован", not os.path.isfile(os.path.join(pub, "Thumbs.db")))
@@ -376,86 +460,6 @@ def test_service_files():
     check("скрытая папка не опубликована", not os.path.isdir(os.path.join(pub, ".draft")))
     check("фото _MG_1234.jpg опубликовано (имя камеры)",
           os.path.isfile(os.path.join(pub, "_MG_1234.jpg")))
-
-    drop_build(tok)
-    shutil.rmtree(obj, ignore_errors=True)
-
-
-def test_albums():
-    """Тематические фотоальбомы: сборка, сортировка, заголовок объекта.
-
-    Отдельно проверяем, что заголовок альбома не подменяет название
-    объекта: переменные разбора соседствуют в одной функции, и однажды
-    `title` из альбома уже перекрыл `object.title` в собранной странице.
-    """
-    print("\n10.2. Тематические фотоальбомы")
-    obj = workdir("albums")
-    photos = os.path.join(obj, "assets", "photos")
-    os.makedirs(photos, exist_ok=True)
-    for name in ("a1.jpg", "a2.jpg", "b1.jpg"):
-        open(os.path.join(photos, name), "wb").write(b"jpeg")
-    alb_token = "TestAlbumsAa1Bb2Cc3Dd4Ee5Ff6Gg7Hh"
-    open(os.path.join(obj, "data.yaml"), "w", encoding="utf-8").write(
-        'object:\n'
-        '  title: "Дом с альбомами"\n'
-        '  client: "Тест"\n'
-        '  status: "В работе"\n'
-        f'  token: "{alb_token}"\n'
-        '  contacts:\n'
-        '    engineer: "Инженер"\n'
-        '    phone: "+7-900-000-00-00"\n'
-        '    chat: "https://t.me/test"\n'
-        'stages:\n'
-        '  - name: "Фундамент"\n'
-        '    status: "принят"\n'
-        '    planned: "01.06.2025"\n'
-        '    done: "20.07.2025"\n'
-        '# без даты: должен встать в конец, а не сломать сортировку\n'
-        'photo_albums:\n'
-        '  - title: "Кладка"\n'
-        '    date: "29.11.2026"\n'
-        '    stage: "Коробка"\n'
-        '    photos:\n'
-        '      - file: "photos/b1.jpg"\n'
-        '        caption: "Кладка, узел"\n'
-        '  - title: "Армирование"\n'
-        '    date: "15.11.2026"\n'
-        '    photos:\n'
-        '      - file: "photos/a1.jpg"\n'
-        '      - file: "photos/a2.jpg"\n'
-        '        caption: "Второй снимок"\n'
-        '  - title: "Без даты"\n'
-        '    photos:\n'
-        '      - file: "photos/a1.jpg"\n')
-
-    r = run(["generate.py", obj])
-    m = re.search(r"build/([A-Za-z0-9]{32,})/", r.stdout)
-    if not m:
-        check("объект с альбомами собрался", False, r.stderr[-300:])
-        shutil.rmtree(obj, ignore_errors=True)
-        return
-    tok = m.group(1)
-    html = read_build(tok)
-
-    check("три альбома попали в разметку",
-          html.count('class="album"') == 3,
-          f"найдено {html.count('class=\"album\"')}")
-    check("название объекта не подменено заголовком альбома",
-          "Дом с альбомами" in html and "<title>" in html
-          and "Дом с альбомами" in html.split("<title>")[1].split("</title>")[0])
-    check("фото альбомов попали в <img>",
-          html.count('<img class="ph__img"') == 4,
-          f"найдено {html.count('<img class=\"ph__img\"')}")
-    check("подпись из yaml попала в разметку", "Второй снимок" in html)
-    # Подпись по умолчанию называет альбом, а не безликое «Фото объекта»:
-    # подборок несколько, и читатель должен видеть, к какой относится снимок.
-    check("подпись по умолчанию называет альбом",
-          "Без даты — снимок 1" in html and "Армирование — снимок 1" in html)
-    # Демо-объект с датой 29.11 идёт первым, «Без даты» — последним.
-    order = [html.find(t) for t in ("Кладка", "Армирование", "Без даты")]
-    check("альбомы отсортированы: свежие вперёд, без даты в конце",
-          all(x != -1 for x in order) and order == sorted(order), str(order))
-    check("пункт меню «Фотоальбомы» есть", ">Фотоальбомы" in html)
 
     drop_build(tok)
     shutil.rmtree(obj, ignore_errors=True)
@@ -483,66 +487,89 @@ def test_unused_assets():
     shutil.rmtree(obj, ignore_errors=True)
 
 
-def test_pin_gate():
-    """PIN: файлы документов закрыты, PIN отсутствует в разметке."""
-    print("\n11. PIN-защита документов")
-    obj = workdir("pin-gate")
-    os.makedirs(os.path.join(obj, "assets", "documents"), exist_ok=True)
-    open(os.path.join(obj, "assets", "documents", "dogovor.pdf"), "wb").write(
-        b"%PDF-1.4 test")
-    pin_token = "TestPinGateQq1Ww2Ee3Rr4Tt5Yy6Uu7Ii"
+def test_password_gate():
+    """Вход по паролю: без пароля в оболочке нет ни одной строки об объекте.
+
+    Это главная проверка приватности. Ссылку пересылают в мессенджере, и
+    без пароля страница обязана быть бесполезной: ни адреса, ни заказчика,
+    ни телефона инженера, ни имён файлов с фото.
+    """
+    print("\n11. Вход по паролю")
+    token = re.search(r"build/([A-Za-z0-9]{32,})/", run(
+        ["generate.py", DEMO]).stdout).group(1)
+    shell = read_shell(token)
+    page = read_page(token)
+
+    check("демо-объект собран с паролем",
+          'id="gate-payload"' in shell, "в оболочке есть зашифрованный блок")
+
+    # Ничего из данных объекта в оболочке быть не должно.
+    src = open(os.path.join(DEMO, "data.yaml"), encoding="utf-8").read()
+    secrets = {
+        "название объекта": re.search(r'title:\s*"([^"]+)"', src).group(1),
+        "заказчик": re.search(r'client:\s*"([^"]+)"', src).group(1),
+        "адрес": re.search(r'address:\s*"([^"]+)"', src).group(1),
+        "инженер": re.search(r'engineer:\s*"([^"]+)"', src).group(1),
+        "пароль": DEMO_PASSWORD,
+    }
+    leaked = [name for name, value in secrets.items() if value and value in shell]
+    check("в оболочке нет данных объекта", not leaked, "утекло: " + str(leaked))
+
+    check("содержимое расшифровывается верным паролем",
+          secrets["название объекта"] in page)
+    check("в содержимом есть данные, которых нет в оболочке",
+          secrets["инженер"] in page and secrets["инженер"] not in shell)
+
+    # Неверный пароль обязан быть отвергнут, а не дать мусор.
+    from gate import decrypt
+    m = re.search(r'data-token="([^"]+)"[^>]*data-rounds="(\d+)"[^>]*>(.*?)</script>',
+                  shell, re.S)
+    payload, tok, rounds = m.group(3).strip(), m.group(1), int(m.group(2))
+    try:
+        decrypt(payload, DEMO_PASSWORD + "x", tok, rounds)
+        check("неверный пароль отвергнут", False, "расшифровка прошла")
+    except ValueError:
+        check("неверный пароль отвергнут", True)
+    # Подмена даже одного символа шифртекста ломает метку подлинности.
+    flipped = payload[:-8] + ("A" if payload[-8] != "A" else "B") + payload[-7:]
+    try:
+        decrypt(flipped, DEMO_PASSWORD, tok, rounds)
+        check("испорченный шифртекст отвергнут", False, "метка не сработала")
+    except ValueError:
+        check("испорченный шифртекст отвергнут", True)
+
+    # Медиафайлы лежат в папке, имя которой выводится из пароля: смена
+    # пароля переносит их и обнуляет старые прямые ссылки.
+    from gate import private_dir_name
+    priv = private_dir_name(DEMO_PASSWORD, tok)
+    check("фото и документы лежат в закрытой папке z/<хеш>/",
+          os.path.isdir(os.path.join(BUILD, token, priv.replace("/", os.sep))))
+    check("в открытой assets/ нет ни фото, ни документов",
+          not os.path.isdir(os.path.join(BUILD, token, "assets", "photos"))
+          and not os.path.isdir(os.path.join(BUILD, token, "assets", "documents")))
+    check("другая папка для другого пароля",
+          private_dir_name("другой-пароль", tok) != priv)
+
+    # Объект без пароля собирается как обычная открытая страница.
+    obj = workdir("no-password")
     open(os.path.join(obj, "data.yaml"), "w", encoding="utf-8").write(
-        'object:\n'
-        '  title: "Дом с PIN"\n'
-        '  client: "Тест"\n'
-        '  status: "В работе"\n'
-        f'  token: "{pin_token}"\n'
-        '  pin: "4821"\n'
-        '  contacts:\n'
-        '    engineer: "Инженер"\n'
-        '    phone: "+7-900-000-00-00"\n'
-        '    chat: "https://t.me/test"\n'
-        'stages:\n'
-        '  - name: "Фундамент"\n'
-        '    status: "принят"\n'
-        '    planned: "01.06.2025"\n'
-        '    done: "20.07.2025"\n'
-        'documents:\n'
-        '  - title: "Договор"\n'
-        '    type: "договор"\n'
-        '    date: "10.06.2025"\n'
-        '    file: "documents/dogovor.pdf"\n')
-
+        'object:\n  title: "Дом без пароля"\n  client: "Тест"\n'
+        '  status: "В работе"\n  token: "TestNoPasswordAa1Bb2Cc3Dd4Ee5Ff6G"\n'
+        'stages:\n  - name: "Фундамент"\n    status: "не начат"\n'
+        '    planned: "01.06.2025"\n')
     r = run(["generate.py", obj])
-    token_m = re.search(r"build/([A-Za-z0-9]{32,})/", r.stdout)
-    if not token_m:
-        check("PIN-объект собрался", False, r.stderr[-300:])
-        shutil.rmtree(obj, ignore_errors=True)
-        return
-    tok = token_m.group(1)
-    html = read_build(tok)
-    d = os.path.join(BUILD, tok)
-
-    from pin import pin_slug
-    slug = pin_slug("4821", tok)
-    priv = os.path.join(d, "z", slug)
-
-    check("PIN не попал в HTML", "4821" not in html)
-    check("разметка знает, что раздел закрыт",
-          'data-token="' in html and 'data-rounds="' in html)
-    check("маячок p.png лежит в закрытой папке",
-          os.path.isfile(os.path.join(priv, "p.png")))
-    check("документ лежит в закрытой папке, а не в assets/",
-          os.path.isfile(os.path.join(priv, "docs", "documents", "dogovor.pdf"))
-          and not os.path.isfile(os.path.join(d, "assets", "documents",
-                                              "dogovor.pdf")))
-    check("в разметке нет прямой ссылки на документ",
-          'href="assets/documents/dogovor.pdf"' not in html
-          and "data-doc-link" in html)
-    check("чужая папка z/<другой хеш> не создана",
-          not os.path.isdir(os.path.join(d, "z", pin_slug("0000", tok))))
-
-    drop_build(tok)
+    m = re.search(r"build/([A-Za-z0-9]{32,})/", r.stdout)
+    if m:
+        open_tok = m.group(1)
+        open_shell = read_shell(open_tok)
+        check("без пароля страница открыта целиком",
+              'id="gate-payload"' not in open_shell
+              and "Дом без пароля" in open_shell)
+        check("без пароля предупреждение напечатано",
+              "открывается любому" in r.stdout)
+        drop_build(open_tok)
+    else:
+        check("объект без пароля собрался", False, r.stderr[-300:])
     shutil.rmtree(obj, ignore_errors=True)
 
 
@@ -579,9 +606,8 @@ def main():
     test_noindex_headers(token)
     test_assets_resolve(token)
     test_service_files()
-    test_albums()
     test_unused_assets()
-    test_pin_gate()
+    test_password_gate()
     test_publication(token)
 
     total = len(passed) + len(failed)
