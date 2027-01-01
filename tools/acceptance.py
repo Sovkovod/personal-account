@@ -102,6 +102,17 @@ def read_shell(token):
     return read_build(token)
 
 
+def strip_payload(html):
+    """Оболочка без тела зашифрованного блока.
+
+    Тело — base64, и любые короткие латинские строки встречаются в нём
+    случайно. Для проверок, которые ищут слова («нет трекеров», «нет
+    внешних ресурсов»), шифротекст — шум: он ничего не подгружает и не
+    выполняется, пока клиент не введёт пароль.
+    """
+    return re.sub(r'(id="gate-payload".*?>).*?(</script>)', r"\1\2", html, flags=re.S)
+
+
 def drop_build(token):
     """Удаляет следы тестового объекта из build/ и docs/o/."""
     shutil.rmtree(os.path.join(BUILD, token), ignore_errors=True)
@@ -183,9 +194,14 @@ def test_no_external(token):
     check("нет внешних CSS/шрифтов",
           "fonts.googleapis" not in shell + page
           and "fonts.gstatic" not in shell + page)
+    # Шифротекст оболочки — base64, и короткое слово вроде «gtag» попадает
+    # в него случайно примерно в одном прогоне из десяти. Это не трекер:
+    # до расшифровки эти символы ничего не делают. Поэтому из оболочки
+    # выбрасываем тело payload, иначе проверка падала бы через раз на
+    # исправной странице и её быстро перестали бы читать.
     check("нет трекеров",
           not re.search(r"google-analytics|gtag|metrika|facebook|hotjar",
-                        shell + page, re.I))
+                        strip_payload(shell) + page, re.I))
 
 
 def test_token(token):

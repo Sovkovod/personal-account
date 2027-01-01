@@ -540,47 +540,10 @@
     });
   }
 
-  /* ---------- 6. Сборка дома -------------------------------------------- */
-  /* Дом на экране «Готовность объекта» собирается снизу вверх — тем же
-     порядком, каким идёт стройка. Запускаем анимацию один раз, когда блок
-     подходит к экрану: если запустить её при загрузке, на телефоне клиент
-     её просто не увидит, потому что блок ниже сгиба.
-
-     Без IntersectionObserver (или если он уже прошёл) дом показывается
-     сразу собранным: анимация — украшение, а не условие видимости. */
-  function initHouseBuild() {
-    // Анимация живёт на общем предке: дом растёт на снимке, а легенда
-    // загорается вровень с ним, поэтому класс ставим контейнеру блока.
-    var block = document.querySelector("[data-house]");
-    if (!block) return;
-
-    function build() {
-      block.classList.add("is-built");
-    }
-
-    if (!("IntersectionObserver" in window)) {
-      build();
-      return;
-    }
-
-    var io = new IntersectionObserver(
-      function (entries) {
-        entries.forEach(function (entry) {
-          if (!entry.isIntersecting) return;
-          build();
-          io.disconnect();
-        });
-      },
-      { threshold: .25 }
-    );
-    io.observe(block);
-  }
-
   function boot() {
     initGate();
     initDefectFilter();
     initLazyImages();
-    initHouseBuild();
     initLightbox();
     initNavSpy();
     initHeader();

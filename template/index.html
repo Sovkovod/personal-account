@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="ru">
 <head>
 <meta charset="utf-8">
@@ -181,115 +181,39 @@
         <span class="progress__total"><b class="num">{{ view.progress }}%</b> · принято {{ view.stages_done }} из {{ view.stage_total }}</span>
       </div>
 
-      <!-- Дом на фотографии объекта. Снимок лежит серым, а цветом
-           «проявляются» те части, которые уже сделаны: клиент видит свою
-           стройку, а не схему рядом с ней. Границы зон сняты с самого снимка
-           (tools/prep-house.py), поэтому цвет ложится точно по кровле, стене
-           и цоколю. Координаты — в пикселях снимка 928×420. -->
-      <figure class="house" data-house>
-        <div class="house__frame">
-          <img class="house__photo" src="assets/house/house.webp" width="928" height="420"
-               alt="Дом на участке — фотография объекта">
-          <svg class="house__zones is-handover-{{ view.house.handover.status_key }}"
-               viewBox="0 0 928 420" role="group"
-               aria-label="Дом на фотографии: нажмите на часть, чтобы открыть её этап">
-            <!-- Обрезки по частям дома: тот же снимок, но цветной только
-                 внутри своей фигуры. Файл один и тот же — браузер берёт его
-                 из кеша, страница не тяжелеет. -->
-            <defs>
-              <!-- Маска «прорастания»: прямоугольник во весь кадр, который
-                   вначале сдвинут вниз и поднимается вверх. Цветные части
-                   открываются снизу, как будто дом растёт из земли. -->
-              <clipPath id="hz-rise">
-                <rect class="house__rise" x="0" y="0" width="928" height="420"/>
-              </clipPath>
-              <clipPath id="hz-roof">
-                <path d="M0 205 L132 29 L289 0 H299 L794 45 L928 205 Z"/>
-              </clipPath>
-              <clipPath id="hz-walls">
-                <path d="M26 205 H901 V396 H26 Z"/>
-              </clipPath>
-              <clipPath id="hz-engineering">
-                <rect x="26" y="205" width="875" height="45"/>
-              </clipPath>
-              <clipPath id="hz-openings">
-                <rect x="44"  y="257" width="88" height="99"/>
-                <rect x="323" y="258" width="32" height="98"/>
-                <rect x="486" y="268" width="37" height="88"/>
-                <rect x="820" y="257" width="29" height="99"/>
-              </clipPath>
-              <clipPath id="hz-foundation">
-                <path d="M26 396 H901 V420 H26 Z"/>
-              </clipPath>
-            </defs>
+      <!-- Ход стройки одним взглядом: у каждого этапа свой чертёж, и он
+           закрашен ровно настолько, насколько этап выполнен. Фундамент
+           показан плитой с арматурой, коробка — кладкой с перевязкой,
+           кровля — стропилами и скатом, сети — разводкой, отделка —
+           комнатой, приёмка — ключами. Никаких полутонов и недокрашенных
+           половин: у каждой картинки одно ясное состояние.
 
-            <g clip-path="url(#hz-rise)">
-            <!-- кровля: скаты над линией карниза -->
-            {% set r = view.house.roof %}
-            {% if r.linked %}<a href="#{{ r.slug }}" aria-label="{{ r.name }} — {{ r.status_label }}. Перейти к этапу">{% endif %}
-            <g class="house__zone house__zone--roof is-{{ r.status_key }}" data-part="{{ r.slug }}">
-              <image href="assets/house/house.webp" width="928" height="420"
-                     clip-path="url(#hz-roof)"/>
-            </g>
-            {% if r.linked %}</a>{% endif %}
-
-            <!-- стена: от карниза до цоколя -->
-            {% set w = view.house.walls %}
-            {% if w.linked %}<a href="#{{ w.slug }}" aria-label="{{ w.name }} — {{ w.status_label }}. Перейти к этапу">{% endif %}
-            <g class="house__zone house__zone--walls is-{{ w.status_key }}" data-part="{{ w.slug }}">
-              <image href="assets/house/house.webp" width="928" height="420"
-                     clip-path="url(#hz-walls)"/>
-            </g>
-            {% if w.linked %}</a>{% endif %}
-
-            <!-- инженерные сети: разводка идёт под перекрытием, выше окон.
-                 На снимке её не видно, поэтому полоса узкая: она отмечает
-                 уровень, на котором идут скрытые работы. -->
-            {% set e = view.house.engineering %}
-            {% if e.linked %}<a href="#{{ e.slug }}" aria-label="{{ e.name }} — {{ e.status_label }}. Перейти к этапу">{% endif %}
-            <g class="house__zone house__zone--engineering is-{{ e.status_key }}" data-part="{{ e.slug }}">
-              <image href="assets/house/house.webp" width="928" height="420"
-                     clip-path="url(#hz-engineering)"/>
-            </g>
-            {% if e.linked %}</a>{% endif %}
-
-            <!-- проёмы: окна и входная группа, к ним привязана отделка -->
-            {% set fin = view.house.finish %}
-            {% if fin.linked %}<a href="#{{ fin.slug }}" aria-label="{{ fin.name }} — {{ fin.status_label }}. Перейти к этапу">{% endif %}
-            <g class="house__zone house__zone--openings is-{{ fin.status_key }}" data-part="{{ fin.slug }}">
-              <image href="assets/house/house.webp" width="928" height="420"
-                     clip-path="url(#hz-openings)"/>
-            </g>
-            {% if fin.linked %}</a>{% endif %}
-
-            <!-- цоколь -->
-            {% set f = view.house.foundation %}
-            {% if f.linked %}<a href="#{{ f.slug }}" aria-label="Фундамент — {{ f.status_label }}. Перейти к этапу">{% endif %}
-            <g class="house__zone house__zone--foundation is-{{ f.status_key }}" data-part="{{ f.slug }}">
-              <image href="assets/house/house.webp" width="928" height="420"
-                     clip-path="url(#hz-foundation)"/>
-            </g>
-            {% if f.linked %}</a>{% endif %}
-            </g>
-
-            <!-- цветной контур приёмки: единственный «парадный» акцент,
-                 загорается, когда объект принят. Точки сняты с маски снимка. -->
-            <path class="house__silhouette"
-                  d="M289 0 H299 L794 45 L928 205 L901 207 V396 H883 V416 H858 V417
-                     H54 V419 H26 V204 H0 L132 29 L289 28 Z"/>
-          </svg>
-        </div>
-      </figure>
-
-      <!-- легенда: этапы по порядку, точка — состояние -->
-      <ol class="legend">
-        {% for s in view.stages if not s.is_na %}
-        <li class="legend__row is-{{ s.status_key }}">
-          <a class="legend__link" href="#{{ s.slug }}">
-            <span class="legend__dot" aria-hidden="true"></span>
-            <span class="legend__name">{{ s.name }}</span>
-            <span class="legend__state">{{ s.status_label }}</span>
+           Рисунки — инлайновый SVG, а не файлы: на 3G десять отдельных
+           картинок дороже, чем один разметочный блок, и они сразу попадают
+           в цвет темы. -->
+      <ol class="steps" role="list"
+          aria-label="Этапы стройки и их готовность">
+        {% for m in view.milestones %}
+        <li class="step step--{{ m.status_key }}">
+          {% if m.linked %}
+          <a class="step__link" href="#{{ m.slug }}"
+             aria-label="{{ m.name }} — {{ m.status_label }}. Перейти к этапу">
+          {% else %}
+          <span class="step__link">
+          {% endif %}
+            <span class="step__draw" aria-hidden="true">
+              {% include "icons/" + m.icon + ".svg" %}
+            </span>
+            <span class="step__state">
+              <span class="step__dot" aria-hidden="true"></span>
+              <span class="step__name">{{ m.name }}</span>
+              <span class="step__label">{{ m.status_label }}</span>
+            </span>
+          {% if m.linked %}
           </a>
+          {% else %}
+          </span>
+          {% endif %}
         </li>
         {% endfor %}
       </ol>
@@ -300,7 +224,6 @@
         {%- if view.stages_done %} · принято {{ view.stages_done }}{% endif %}
       </p>
     </div>
-
     <!-- лента последней активности -->
     {% if view.activity %}
     <div class="feed">
@@ -449,14 +372,6 @@
             {% if not loop.last %}<li class="chain__sep" aria-hidden="true"></li>{% endif %}
             {% endfor %}
           </ol>
-
-          {% if d.history %}
-          <div class="history">
-            {% for h in d.history %}
-            <span class="history__item">{{ h.sentence | capitalize }}</span>
-            {% endfor %}
-          </div>
-          {% endif %}
         </div>
 
         <!-- Фото «до» и «после» — по одному обязательно: без них дефект

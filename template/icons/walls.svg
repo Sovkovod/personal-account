@@ -1,0 +1,12 @@
+<!-- Коробка: кирпичная кладка с перевязкой швов. Плоская стена без
+     объёма: на 96 px перспектива превращается в грязь, а перевязка
+     читается и так. Масса — вся кладка целиком. -->
+<svg viewBox="0 0 64 48">
+  <rect class="i-mass" x="12" y="12" width="40" height="28" rx="1"/>
+  <path class="i-line" d="M12 19 H52 M12 26 H52 M12 33 H52"/>
+  <path class="i-line" d="M22 12 V19 M32 12 V19 M42 12 V19"/>
+  <path class="i-line" d="M17 19 V26 M27 19 V26 M37 19 V26 M47 19 V26"/>
+  <path class="i-line" d="M22 26 V33 M32 26 V33 M42 26 V33"/>
+  <path class="i-line" d="M17 33 V40 M27 33 V40 M37 33 V40 M47 33 V40"/>
+  <path class="i-line" d="M4 44 H60"/>
+</svg>

@@ -1,0 +1,8 @@
+<!-- Итоговая приёмка: ключи от дома. Масса — головка и стержень. -->
+<svg viewBox="0 0 64 48">
+  <circle class="i-mass" cx="22" cy="24" r="8"/>
+  <rect class="i-mass" x="28" y="20.5" width="26" height="7" rx="2"/>
+  <rect class="i-mass" x="42" y="27.5" width="4" height="6" rx="1"/>
+  <rect class="i-mass" x="49" y="27.5" width="4" height="5" rx="1"/>
+  <path class="i-line" d="M4 40 H60"/>
+</svg>

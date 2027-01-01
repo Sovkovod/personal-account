@@ -1,0 +1,11 @@
+<!-- Инженерные сети: коллектор с разводкой на четыре ветки и котёл.
+     Масса — трубы, поэтому состояние читается по всей разводке сразу. -->
+<svg viewBox="0 0 64 48">
+  <rect class="i-mass" x="30" y="12" width="4" height="26" rx="2"/>
+  <rect class="i-mass" x="10" y="16" width="20" height="4" rx="2"/>
+  <rect class="i-mass" x="34" y="16" width="20" height="4" rx="2"/>
+  <rect class="i-mass" x="10" y="26" width="20" height="4" rx="2"/>
+  <rect class="i-mass" x="34" y="26" width="20" height="4" rx="2"/>
+  <circle class="i-mass" cx="32" cy="42" r="4"/>
+  <path class="i-line" d="M18 18 V18 M46 18 V18"/>
+</svg>

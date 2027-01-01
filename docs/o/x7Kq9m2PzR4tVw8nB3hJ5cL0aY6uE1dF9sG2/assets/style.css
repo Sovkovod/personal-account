@@ -581,158 +581,143 @@ span + .meta-link::before {
   color: var(--red);
 }
 
-/* ---------- 7. Фотография дома ------------------------------------------ */
-/* Дом на снимке объекта: готовые части видны как есть, неначатые прикрыты
-   бумажной дымкой. Приём — не «нарисовать схему», а показать клиенту его
-   собственный дом и ответить на вопрос «до чего дошли». Поэтому никаких
-   стрелок, подписей поверх снимка и рамок: только тона.
-   Координаты зон сняты с самой фотографии (tools/prep-house.py). */
-.house {
-  margin: 0 0 var(--sp-5);
-}
-.house__frame {
-  position: relative;
-  border-radius: calc(var(--r) - 4px);
-  overflow: hidden;
-  /* Пропорции снимка: 928 × 420. Резервируем место заранее, чтобы текст не
-     прыгал, пока картинка грузится на 3G. */
-  aspect-ratio: 928 / 420;
-  background: var(--paper-2);
-}
-.house__photo {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: center bottom;
-  /* Снимок лежит серым, а части «проявляются» цветом поверх него. Так
-     готовое видно сразу, без подписей и обводок. Осветляем и приглушаем
-     контраст: серый должен читаться как «ещё не сделано», а не как
-     выцветшая фотография. */
-  filter: grayscale(1) brightness(1.1) contrast(.9);
-}
-.house__zones {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-}
-.house__zones a {
-  outline: none;
-  cursor: pointer;
-}
-.house__zones a:focus-visible .house__zone {
-  stroke: var(--ink);
-  stroke-width: 3;
-  vector-effect: non-scaling-stroke;
-}
-
-/* Зоны — это цветные обрезки того же снимка поверх серого. Не начатое
-   остаётся серым (кусок просто не виден), сделанное проступает в цвете
-   оригинала. Никаких заливок, плашек и штриховок: цвет — единственный
-   признак, который читается на телефоне с одного взгляда.
-   Прозрачность задаётся переменной --o: её же берёт анимация постройки,
-   иначе пришлось бы дублировать каждое состояние второй раз. */
-.house__zone {
-  opacity: var(--o, 1);
-  transition: opacity var(--dur) var(--ease);
-}
-.house__zone image { display: block; }
-.house__zone.is-none { --o: 0; }
-.house__zone.is-work { --o: .5; }
-.house__zone.is-check { --o: .78; }
-.house__zone.is-done { --o: 1; }
-
-/* Инженерные сети — скрытые работы: на снимке их не видно. Держим полосу
-   почти прозрачной, чтобы она отмечала уровень, но не спорила с домом. */
-.house__zone--engineering.is-none { --o: 0; }
-.house__zone--engineering.is-work { --o: .32; }
-.house__zone--engineering.is-check { --o: .5; }
-.house__zone--engineering.is-done { --o: .62; }
-
-/* Дом растёт из земли: цветные части открываются снизу вверх, как будто
-   стройка идёт на глазах. Не через прозрачность зон, а маской во весь
-   кадр (clipPath hz-rise): так стена поднимается цельной, а не проявляется
-   пятном на полуслове — при проявлении клиент читал бы «недоделку».
-   Класс is-built ставит скрипт, когда блок показался на экране. Без
-   скрипта или без анимаций зоны просто стоят в конечном состоянии. */
-/* До старта маска сдвинута вниз — дом закрыт, чтобы не мелькал собранным
-   и тут же не «пересобирался». Условие — класс js на <html>: он есть
-   только когда скрипты работают. Без них маска не сдвинута, и цветные
-   части видны сразу: анимация украшение, а не условие видимости. */
-.js .house__rise { transform: translateY(420px); }
-.house.is-built .house__rise {
-  animation: house-rise .78s cubic-bezier(.22, .85, .28, 1) both;
-}
-@keyframes house-rise {
-  from { transform: translateY(420px); }
-  to { transform: translateY(0); }
-}
-
-/* Обводка силуэта — последний штрих: дом уже собран, и только тогда
-   проступает контур приёмки. Задержка считается от конца роста. */
-.house.is-built .house__zones.is-handover-done .house__silhouette {
-  animation: house-seal .5s var(--ease) .72s both;
-}
-@keyframes house-seal {
-  from { opacity: 0; }
-}
-
-/* Обводка силуэта: единственный «парадный» акцент, загорается при сдаче. */
-.house__silhouette {
-  fill: none;
-  stroke: var(--green);
-  stroke-width: 0;
-  stroke-linejoin: round;
-  vector-effect: non-scaling-stroke;
-  transition: stroke-width var(--dur) var(--ease), opacity var(--dur) var(--ease);
-  opacity: 0;
-}
-.house__zones.is-handover-done .house__silhouette { stroke-width: 2; opacity: 1; }
-
-
-/* Легенда: расшифровка снимка по этапам, в порядке прохождения. */
-.legend {
+/* ---------- 7. Ход стройки --------------------------------------------- */
+/* Полоса этапов: у каждого свой чертёж. Задача блока — ответить на вопрос
+   «до чего дошли» одной прокруткой, поэтому подписей минимум, а состояние
+   читается по цвету картинки и точки. Никаких полутонов: этап либо
+   закрашен, либо обведён — промежуточных «наполовину серых» состояний нет,
+   их невозможно прочитать на телефоне. */
+.steps {
   display: grid;
+  /* Четыре колонки на широком экране. Auto-fill здесь давал рваный ряд:
+     при восьми этапах и семи влезающих колонках последний оставался
+     один, и полоса выглядела оборванной. Четыре на две строки —
+     ровный прямоугольник при любом числе этапов от четырёх. */
+  grid-template-columns: repeat(4, 1fr);
+  /* Потолок ширины полосы: на большом экране клетки иначе растягивались
+     до 230 px, а чертёж внутри оставался сотней пикселей — вокруг рисунка
+     зияла пустота. Ограничиваем полосу, а не рисунок: так клетка и
+     картинка сохраняют пропорцию на любой ширине. */
+  max-width: 600px;
   gap: 2px;
   margin-bottom: var(--sp-4);
   border-top: 1px solid var(--line);
 }
-.legend__row { border-bottom: 1px solid var(--line); }
-.legend__link {
+.step { border-bottom: 1px solid var(--line); }
+.step__link {
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 10px;
-  min-height: 40px;
-  padding: 8px 2px;
+  gap: 5px;
+  min-height: 44px;
+  padding: 10px 6px 8px;
   text-decoration: none;
   color: inherit;
 }
-.legend__dot {
+.step__draw { display: block; }
+.step__draw svg {
+  display: block;
+  width: 100%;
+  /* Потолок нужен и рисунку: в узкой колонке он упирается в ширину
+     клетки, а на широком экране не должен раздуваться в плакат.
+     Держим чертёж небольшим: это строка состояния, а не иллюстрация,
+     и восемь крупных картинок растянули бы блок на пол-экрана. */
+  max-width: 96px;
+  margin: 0 auto;
+  height: auto;
+  /* Рисунки одного размера: пропорция 64×48, поэтому все значки в полосе
+     встают на одну высоту и строки не «пляшут». */
+  aspect-ratio: 64 / 48;
+  overflow: visible;
+}
+
+/* Общая графика значков. Масса — то, что построено: её и красит состояние.
+   Линии — рёбра и разметка, они остаются на месте при любом статусе, иначе
+   не начатый этап превращался бы в пустое место. Пунктир (i-ghost) —
+   контур того, что ещё предстоит. */
+.i-mass {
+  fill: var(--paper-2);
+  stroke: var(--line-2);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+  transition: fill var(--dur) var(--ease), stroke var(--dur) var(--ease);
+}
+.i-line {
+  fill: none;
+  stroke: var(--line-2);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.i-ghost {
+  fill: none;
+  stroke: var(--line);
+  stroke-width: 1.5;
+  stroke-dasharray: 4 4;
+  stroke-linecap: round;
+}
+
+/* Состояние этапа. Принят — плотная зелень, в работе — светлая заливка с
+   зелёным контуром, приёмка — терракота, не начат — бумага. Разница между
+   «в работе» и «принят» видна не только по цвету: принятый этап закрашен
+   целиком, у работающего контур темнее заливки. */
+.step--done .i-mass { fill: var(--green); stroke: var(--green); }
+.step--done .i-line { stroke: #F6F5F2; opacity: .55; }
+.step--work .i-mass { fill: #E3EBE6; stroke: var(--green); }
+.step--work .i-line { stroke: var(--green); opacity: .7; }
+.step--check .i-mass { fill: #F6E7DA; stroke: var(--terra); }
+.step--check .i-line { stroke: var(--terra); opacity: .7; }
+.step--none .i-mass,
+.step--na .i-mass { fill: var(--paper); stroke: var(--line-2); }
+.step--na .step__draw { opacity: .45; }
+.step--na .step__name,
+.step--na .step__label { color: var(--muted); }
+
+/* Подпись под значком: имя этапа и состояние. Держим точку слева, как в
+   списках: она даёт быстрый цветовой якорь, не перегружая строку. */
+.step__state {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  /* Строка подписи занимает всю ширину колонки: родитель центрирует
+     детей, и без этого подпись сжалась бы по содержимому и «повисла»
+     посередине, оторвавшись от левого края соседей. */
+  width: 100%;
+}
+.step__dot {
   flex: none;
-  width: 10px;
-  height: 10px;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
   box-sizing: border-box;
   border: 2px solid var(--line-2);
   background: var(--paper-3);
 }
-.legend__name { flex: 1; font-size: var(--fs-sm); min-width: 0; }
-.legend__state {
+.step__name {
+  flex: 1;
+  min-width: 0;
   font-size: var(--fs-xs);
-  color: var(--muted);
-  white-space: nowrap;
+  line-height: 1.3;
 }
-.legend__row.is-done .legend__dot { border-color: var(--green); background: var(--green); }
-.legend__row.is-work .legend__dot { border-color: var(--green); }
-.legend__row.is-check .legend__dot { border-color: var(--terra); }
-.legend__row.is-done .legend__name,
-.legend__row.is-work .legend__name,
-.legend__row.is-check .legend__name { color: var(--ink); font-weight: 500; }
-.legend__row.is-none .legend__name,
-.legend__row.is-none .legend__state { color: var(--muted); }
+.step__label {
+  width: 100%;
+  padding-left: 14px;
+  font-size: var(--fs-xs);
+  line-height: 1.3;
+  color: var(--muted);
+}
+.step--done .step__dot { border-color: var(--green); background: var(--green); }
+.step--work .step__dot { border-color: var(--green); }
+.step--check .step__dot { border-color: var(--terra); }
+.step--done .step__name,
+.step--work .step__name,
+.step--check .step__name { color: var(--ink); font-weight: 500; }
+.step--none .step__name,
+.step--none .step__label { color: var(--muted); }
 @media (hover: hover) {
-  .legend__link:hover .legend__name { color: var(--ink); }
+  .step__link:hover .step__name { color: var(--ink); }
+  .step__link:hover .i-mass { stroke: var(--ink); }
 }
 /* ---------- 7. Полоса прогресса ---------------------------------------- */
 .progress {
@@ -1180,36 +1165,6 @@ span + .meta-link::before {
   flex: none;
 }
 .chain__step--done-now::before { background: var(--green); }
-
-/* журнал статусов */
-.history {
-  margin-top: 14px;
-  padding-top: 14px;
-  border-top: 1px solid var(--line);
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 20px;
-}
-.history__item {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 7px;
-  font-size: var(--fs-xs);
-  color: var(--muted);
-}
-.history__item b {
-  font-weight: 500;
-  color: var(--ink);
-  font-variant-numeric: tabular-nums;
-}
-.history__item::before {
-  content: "";
-  width: 4px; height: 4px;
-  border-radius: 50%;
-  background: var(--line-2);
-  flex: none;
-  align-self: center;
-}
 
 .empty-note {
   padding: 28px;
@@ -1782,10 +1737,11 @@ body.is-locked { overflow: hidden; }
   .feed__ico { width: 22px; height: 22px; font-size: 9.5px; }
   .hero__actions .btn { flex: 1 1 auto; }
   .lb__nav { display: none; }
-  /* Легенда на телефоне жмётся к одной строке на этап: название
-     переносится, состояние уходит под него. */
-  .legend__link { min-height: 44px; gap: 8px; }
-  .legend__state { font-size: 11px; }
+  /* Полоса этапов на телефоне: две колонки. В одну колонку значки вышли бы
+     крупными плашками и клиент листал бы их дольше, чем читал. */
+  .steps { grid-template-columns: repeat(2, 1fr); }
+  .step__link { padding: 10px 4px 8px; }
+  .step__name, .step__label { font-size: 11.5px; }
   .vgroup__head { grid-template-columns: 26px 1fr 16px; gap: var(--sp-3); }
   .hero__meta { flex-direction: column; gap: 10px; }
   .meta-link + .meta-link::before,
@@ -1910,14 +1866,6 @@ body.is-locked { overflow: hidden; }
     transition-duration: .001ms !important;
     animation-delay: 0s !important;
   }
-  /* Задержка — тоже движение: с ней дом всё равно «рос» бы на глазах,
-     только быстрее. При отключённом движении он должен появиться целиком
-     и сразу. Обнуление делает это одним правилом для всех анимаций. */
-  /* Маска: единственное, что тут осталось бы движением — её подъём.
-     Снимаем предстартовый сдвиг (он специфичнее класса .js) и обнуляем
-     задержку, поэтому дом появляется сразу собранным. */
-  .js .house__rise {
-    transform: none;
-    animation: none;
-  }
+  /* Задержка — тоже движение: с ней появление всё равно шло бы по частям,
+     только быстрее. Обнуление делает это одним правилом для всех анимаций. */
 }

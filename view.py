@@ -111,26 +111,39 @@ def display_title(title: str) -> str:
 # Схема-домик
 # --------------------------------------------------------------------------
 
-# Слои дома на схеме — как «разрез» на основном сайте технадзора.
-# Ключ слоя ищется в названии этапа, поэтому оператору достаточно назвать
-# этап «Кровля» или «Инженерные сети», чтобы он встал на своё место.
-SCHEME_LAYERS = (
-    ("roof", ("кровл", "крыш", "стропил")),
-    ("walls", ("несущ", "огражд", "стен", "кладк", "коробк", "каркас",
-               "конструкц")),
+# У каждого этапа — свой чертёж: фундамент, кладка, кровля, сети, отделка.
+# Рисунок ищется по названию этапа, поэтому оператору достаточно назвать
+# этап «Кровля» или «Инженерные сети», чтобы он получил свою картинку.
+# Порядок правил важен: первое совпадение выигрывает, поэтому «геология»
+# стоит перед «фундаментом» (иначе изыскания получили бы плиту), а
+# «проект» — перед «сетями» (слово «смет» ловит «сет»).
+ICON_RULES = (
+    ("survey",      ("геолог", "изыск", "скважин", "бурен", "зондаж")),
+    ("design",      ("проект", "документац", "чертёж", "чертеж", "смет")),
+    ("foundation",  ("фундамент", "плит", "цокол", "ростверк", "основан")),
+    ("walls",       ("несущ", "огражд", "стен", "кладк", "коробк", "каркас",
+                     "конструкц", "кирпич", "перегородк", "перекрыт")),
+    ("roof",        ("кровл", "крыш", "стропил", "обрешёт", "обрешет")),
     ("engineering", ("инженер", "сет", "коммуникац", "отоплен", "водоснаб",
-                     "электр", "вентил")),
-    ("foundation", ("фундамент", "плит", "геолог", "основан")),
+                     "электр", "вентил", "канализац", "дымоход")),
+    ("finish",      ("отделк", "чистов", "внутрен", "штукатур", "полы",
+                     "стеклопакет", "фасад")),
+    ("handover",    ("приёмк", "приемк", "сдач", "ключ", "итогов")),
 )
 
 
-def scheme_key(name: str) -> str:
-    """Какому слою схемы соответствует этап (пусто — ни одному)."""
+def stage_icon(name: str) -> str:
+    """Какой чертёж нарисовать для этапа.
+
+    Этап без узнаваемой приметы («Пусконаладка», «Благоустройство») не
+    остаётся без картинки: он получает нейтральный значок-уровень, чтобы
+    стройка в списке не выглядела дырявой.
+    """
     low = (name or "").lower()
-    for key, words in SCHEME_LAYERS:
+    for key, words in ICON_RULES:
         if any(w in low for w in words):
             return key
-    return ""
+    return "measure"
 
 
 def stage_percent(stage) -> int:
@@ -141,32 +154,6 @@ def stage_percent(stage) -> int:
 # Формулировки для дефектов
 # --------------------------------------------------------------------------
 
-def history_sentence(event) -> str:
-    """Дата смены статуса по-человечески.
-
-    «03.12.2026 Найдено» клиенту ничего не говорит. В карточке дефекта
-    должно быть написано, что именно произошло и когда: «обнаружен
-    3 декабря 2026», «устранён 24 декабря 2026», «принят инженером
-    26 декабря 2026».
-
-    У первых двух вех даты нет намеренно. Дата обнаружения уже стоит
-    отдельной плиткой в фактах карточки, а день передачи бригаде клиенту
-    ничего не решает: он ждёт устранения. Даты остаются там, где они и
-    есть смысл вехи, — у устранения и приёмки.
-    """
-    day = human_date(event.date, with_year=True)
-    if event.status_key == "найдено":
-        return "обнаружен"
-    if event.status_key == "у бригады":
-        return "передан бригаде"
-    if event.status_key == "устранено":
-        return f"устранён {day}"
-    if event.status_key == "принято":
-        return f"принят инженером {day}"
-    return f"{event.status_label} {day}"
-
-
-# --------------------------------------------------------------------------
 # Лента активности
 # --------------------------------------------------------------------------
 
@@ -332,55 +319,31 @@ def build_view(data: ObjectData) -> dict:
             "checks": s.checks,
             "check_count": len(s.checks),
             "percent": stage_percent(s),
-            "scheme_key": scheme_key(s.name),
+            "icon": stage_icon(s.name),
             "counted_num": counted_index.get(id(s), 0),
         })
 
-    # Схема-домик: слои дома, на которые встали этапы. Пустые слои
-    # показываются приглушённо — клиент видит, что работа ещё впереди.
+    # Полоса готовности: по одному значку на этап, каждый со своим чертежом
+    # и состоянием. Отдельной «схемы дома» больше нет: клиент видит ровно
+    # то, что идёт по плану, — фундамент делается, кладка в работе, кровля
+    # ещё впереди. Ничего домысливать не нужно и нечего сравнивать с
+    # фотографией.
     #
-    # Этапы «не применимо» на рисунок не встают: у заказчика в списке
-    # бывают «Геология» и «Проект», которые ведёт не подрядчик. Без
-    # этого фильтра фундамент на схеме доставался «Геологии» — она первая
-    # в списке и попадает под слово «геолог».
-    def pick(key: str):
-        matched = [s for s in stages if s["scheme_key"] == key]
-        return (next((s for s in matched if s["status_key"] != "na"), None)
-                or (matched[0] if matched else None))
-
-    layers: dict[str, dict] = {}
-    for key, _ in SCHEME_LAYERS:
-        stage = pick(key)
-        if stage is not None and stage["status_key"] == "na":
-            stage = None
-        layers[key] = {
-            "key": key,
-            "slug": stage["slug"] if stage else "",
-            "name": stage["name"] if stage else "",
-            "status_key": stage["status_key"] if stage else "none",
-            "status_label": stage["status_label"] if stage else "Не начат",
-            "percent": stage["percent"] if stage else 0,
-            "linked": bool(stage),
-            "is_na": False,
+    # Этапы «не применимо» остаются в полосе, но приглушённо и без ссылки:
+    # выкинуть их — значит умолчать о том, что в проекте есть, а вести на
+    # них клиента некуда.
+    milestones = [
+        {
+            "slug": s["slug"],
+            "name": s["name"],
+            "icon": s["icon"],
+            "status_key": s["status_key"],
+            "status_label": s["status_label"],
+            "is_na": s["is_na"],
+            "linked": not s["is_na"],
         }
-
-    # Отделка и итоговая приёмка не имеют своего конструктивного слоя, но
-    # на рисунке дома им есть место: отделка — коробка дома, приёмка —
-    # готовый силуэт с ключами. Без этого два последних этапа выпадали из
-    # схемы, и дом выглядел достроенным раньше времени.
-    finish_stage = next(
-        (s for s in stages
-         if s["scheme_key"] == "" and any(w in (s["name"] or "").lower()
-                                          for w in ("отделк", "чистов", "внутрен"))),
-        None,
-    )
-    handover_stage = next(
-        (s for s in stages
-         if s["scheme_key"] == "" and any(w in (s["name"] or "").lower()
-                                          for w in ("приёмк", "приемк", "сдач",
-                                                    "ключ", "итогов"))),
-        None,
-    )
+        for s in stages
+    ]
 
     # Отчёты: сначала разбираем каждый, потом раскладываем по этапам.
     visits_by_num: dict[int, dict] = {}
@@ -489,8 +452,7 @@ def build_view(data: ObjectData) -> dict:
                 f"{d.stage} {d.place} {d.description}", media_prefix),
             "history": [
                 {"date": fmt_date(ev.date),
-                 "label": ev.status_label,
-                 "sentence": history_sentence(ev)}
+                 "label": ev.status_label}
                 for ev in sorted(d.history, key=lambda e: e.date)
             ],
         })
@@ -559,47 +521,7 @@ def build_view(data: ObjectData) -> dict:
         "stages": stages,
         "stage_total": len(counted),
         "stages_done": sum(1 for s in counted if s.status_key == "done"),
-        "scheme_layers": [layers[key] for key, _ in SCHEME_LAYERS],
-        # Схема на странице обращается к частям дома по имени, а не по
-        # порядку в кортеже: перестановка SCHEME_LAYERS не должна менять
-        # рисунок.
-        "house": {
-            **layers,
-            "finish": {
-                "slug": finish_stage["slug"] if finish_stage else "",
-                "name": finish_stage["name"] if finish_stage else "",
-                "status_key": finish_stage["status_key"] if finish_stage else "none",
-                "status_label": finish_stage["status_label"] if finish_stage else "Не начат",
-                "linked": bool(finish_stage),
-                "is_na": False,
-            },
-            "handover": {
-                "slug": handover_stage["slug"] if handover_stage else "",
-                "name": handover_stage["name"] if handover_stage else "",
-                "status_key": handover_stage["status_key"] if handover_stage else "none",
-                "status_label": handover_stage["status_label"] if handover_stage else "Не начат",
-                "linked": bool(handover_stage),
-            },
-            # Порядок обхода фотографии: снизу вверх, как строят. Нужен для
-            # ссылок поверх снимка — они идут в том же порядке, что и зоны,
-            # иначе клавиатура прыгает по картинке хаотично.
-            "parts": [
-                layer for layer in (
-                    layers["foundation"],
-                    layers["engineering"],
-                    layers["walls"],
-                    finish_stage and {
-                        "slug": finish_stage["slug"],
-                        "name": finish_stage["name"],
-                        "status_key": finish_stage["status_key"],
-                        "status_label": finish_stage["status_label"],
-                        "linked": True,
-                        "is_na": False,
-                    },
-                    layers["roof"],
-                ) if layer
-            ],
-        },
+        "milestones": milestones,
         "current": {
             "name": current.name if current else "—",
             "status_label": current.status_label if current else "",
